@@ -110,4 +110,8 @@ Every **Link** and every **Visit** count is written to a JSON file on disk befor
 - **Corrupt data file stops startup; missing file starts empty**: never silently overwrite data.
 - **Synchronous writes, no locking**: one process, one user.
 - **Testing at the HTTP seam only, port 0, temp data files, `fetch` with `redirect: "manual"`**: the highest seam, and it covers the restart requirement directly.
+- **A failed disk write leaves memory unchanged and answers `500` with a JSON error; no request error may crash the server**: memory never gets ahead of the file, and one bad request doesn't stop the service (added after review).
+- **`HEAD /links/<slug>` is allowed (`200`, no body; `Allow: GET, HEAD`)**: HEAD is normal on any GET resource (added after review).
+- **`fsync` the temp file before the rename**: so a power loss can't leave an empty data file (added after review).
+- **`shortUrl` falls back to the server's own address when there is no `Host` header**: never `http://undefined/…` (added after review).
 - **Three modules: link store, HTTP app, entry point**: keeps validation and persistence behind one small interface.
