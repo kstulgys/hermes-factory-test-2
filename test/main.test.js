@@ -32,11 +32,11 @@ function start(port) {
   env.HOST = '127.0.0.1';
   env.DATA_FILE = path.join(dir, 'links.json');
   const child = spawn(process.execPath, [mainFile], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  const run = { child, stdout: '', stderr: '', dataFile: env.DATA_FILE, closed: false };
+  const run = { child, stdout: '', stderr: '', dataFile: env.DATA_FILE };
   children.push(run);
   child.stdout.on('data', (d) => { run.stdout += d; });
   child.stderr.on('data', (d) => { run.stderr += d; });
-  run.exit = new Promise((resolve) => child.on('close', (code) => { run.closed = true; resolve(code); }));
+  run.exit = new Promise((resolve) => child.on("close", (code) => resolve(code)));
   return run;
 }
 
@@ -44,7 +44,7 @@ function waitForPort(run, timeoutMs = 5000) {
   return new Promise((resolve, reject) => {
     const timer = setInterval(check, 20);
     run.exit.then((code) => {
-      if (/Listening on /.test(run.stdout)) return;
+      if (/Listening on http:\/\/[^\s:]+:(\d+) /.test(run.stdout)) return;
       clearInterval(timer);
       reject(new Error(`program exited with code ${code} before \"Listening on\"; stdout: ${JSON.stringify(run.stdout)}; stderr: ${JSON.stringify(run.stderr)}`));
     });
