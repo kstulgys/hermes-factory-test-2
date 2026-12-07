@@ -1,16 +1,16 @@
 import { readFileSync } from "node:fs";
 import { randomInt } from "node:crypto";
 
-let cache;
+let wordList;
 
-function loadList() {
-  if (!cache) {
-    cache = readFileSync(new URL("./words.txt", import.meta.url), "utf8")
+function loadWordList() {
+  if (!wordList) {
+    wordList = readFileSync(new URL("./words.txt", import.meta.url), "utf8")
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line !== "");
   }
-  return cache;
+  return wordList;
 }
 
 export function randomWords(count) {
@@ -21,7 +21,7 @@ export function randomWords(count) {
     throw new RangeError("randomWords: count must be a non-negative integer");
   }
   if (count === 0) return "";
-  const list = loadList();
-  if (list.length === 0) throw new Error("randomWords: the word list is empty");
-  return Array.from({ length: count }, () => list[randomInt(list.length)]).join("-");
+  const words = loadWordList();
+  if (words.length === 0) throw new Error("randomWords: the word list is empty");
+  return Array.from({ length: count }, () => words[randomInt(words.length)]).join("-");
 }

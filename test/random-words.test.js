@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { randomWords } from "../src/random-words.js";
 
-const list = readFileSync(new URL("../src/words.txt", import.meta.url), "utf8")
+const wordList = readFileSync(new URL("../src/words.txt", import.meta.url), "utf8")
   .split("\n")
   .map((l) => l.trim())
   .filter((l) => l !== "");
@@ -13,32 +13,32 @@ test("0 words gives an empty string", () => {
 });
 
 test("1 word is a single entry of the list", () => {
-  assert.ok(list.includes(randomWords(1)));
+  assert.ok(wordList.includes(randomWords(1)));
 });
 
 test("5 words are list entries joined with dashes", () => {
   const result = randomWords(5);
-  if (list.every((w) => !w.includes("-"))) {
+  if (wordList.every((w) => !w.includes("-"))) {
     const parts = result.split("-");
     assert.equal(parts.length, 5);
-    assert.ok(parts.every((p) => list.includes(p)));
+    assert.ok(parts.every((p) => wordList.includes(p)));
   } else {
     // Entries contain dashes: check the length bounds of 5 entries plus 4 separators.
-    const lengths = list.map((w) => w.length);
+    const lengths = wordList.map((w) => w.length);
     assert.ok(result.length >= 5 * Math.min(...lengths) + 4);
     assert.ok(result.length <= 5 * Math.max(...lengths) + 4);
   }
 });
 
 test("a count larger than the list works (repeats allowed)", () => {
-  const n = list.length * 3;
+  const n = wordList.length * 3;
   const parts = randomWords(n).split("-");
   assert.equal(parts.length, n);
-  assert.ok(parts.every((p) => list.includes(p)));
+  assert.ok(parts.every((p) => wordList.includes(p)));
 });
 
 test("many calls do not all give the same result", (t) => {
-  if (new Set(list).size < 2) return t.skip("needs two distinct entries");
+  if (new Set(wordList).size < 2) return t.skip("needs two distinct entries");
   const results = new Set(Array.from({ length: 200 }, () => randomWords(3)));
   assert.ok(results.size > 1);
 });
@@ -50,6 +50,13 @@ test("a non-number count throws a TypeError", () => {
       { name: "TypeError", message: "randomWords: count must be a number" },
     );
   }
+});
+
+test("calling with no argument throws a TypeError", () => {
+  assert.throws(
+    () => randomWords(),
+    { name: "TypeError", message: "randomWords: count must be a number" },
+  );
 });
 
 test("a negative, fractional, NaN or infinite count throws a RangeError", () => {
