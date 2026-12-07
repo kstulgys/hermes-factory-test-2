@@ -5,7 +5,7 @@ const LETTER_MAP = {
 };
 
 // The result is not guaranteed to be a valid Slug (see GLOSSARY.md): it may be empty, longer than 64 characters, or the reserved "links"; callers that need a Slug must check it.
-export function slugify slugify(text) {
+export function slugify(text) {
   if (typeof text !== "string") {
     throw new TypeError("slugify: text must be a string");
   }
