@@ -142,7 +142,7 @@ export function openStore(file, { now = () => new Date() } = {}) {
         save();
       } catch (err) {
         for (const l of unused) links.set(l.slug, l);
-        throw err;
+        throw new DataFileError(`Cannot write data file ${file}: ${err.message}`);
       }
       return unused;
     },

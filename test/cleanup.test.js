@@ -144,8 +144,16 @@ test('a failing write during a timer Clean-up leaves the Links and the server ru
   assert.equal(await status('/nothing-here'), 404); // server still answers
 });
 
-test('a failing write at start throws out of createApp', () => {
+test('a failing write at start throws a DataFileError naming the data file', (t) => {
+  if (process.getuid?.() === 0) return t.skip('root ignores directory permissions');
   writeLinks({ old: { createdAt: ago(91 * DAY) } });
-  fs.mkdirSync(`${dataFile}.${process.pid}.tmp`);
-  assert.throws(() => createApp({ dataFile, now: () => clock }));
+  fs.chmodSync(dir, 0o555);
+  try {
+    assert.throws(
+      () => createApp({ dataFile, now: () => clock }),
+      (err) => err.name === 'DataFileError' && err.message.startsWith(`Cannot write data file ${dataFile}: `),
+    );
+  } finally {
+    fs.chmodSync(dir, 0o755);
+  }
 });
