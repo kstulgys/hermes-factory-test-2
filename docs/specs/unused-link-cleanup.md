@@ -8,7 +8,7 @@ Karolis runs the link shortener on their own machine, and its data file keeps gr
 
 The service remembers the **Last Visit** of every **Link**, and removes **Unused Links** by itself:
 
-- A **Link** is unused when its **Last Visit**, or its creation when it has never been visited, is more than 180 days ago. The number of days can be set with the environment variable `UNUSED_AFTER_DAYS`.
+- A **Link** is unused when its **Last Visit**, or its creation when it has never been visited, is more than 90 days ago. The number of days can be set with the environment variable `UNUSED_AFTER_DAYS`.
 - The **Clean-up** runs inside the server: once when it starts, before it listens, and then once a day while it runs. It prints one line per removed **Link** (its **Slug**, **Target URL**, **Last Visit** and creation time), so that Karolis can see what went and could create a **Link** again by hand.
 - A removed **Link** is gone completely: its short address answers `404`, like a **Slug** that never existed, and its **Slug** is free for a new **Link**.
 - The **Last Visit** is shown in the JSON of a **Link** as `lastVisitedAt` (`null` when there is none).
@@ -19,7 +19,7 @@ The service remembers the **Last Visit** of every **Link**, and removes **Unused
 1. As the user, I want **Links** that nobody has visited for a long time to be removed by themselves, so that the data file stops growing without my work.
 2. As the user, I want a **Link** that is visited now and then to be kept for as long as it is visited, so that a **Link** I still use is never removed.
 3. As the user, I want a **Link** that was never visited to count as unused from its creation, so that **Links** I created and never used go away too.
-4. As the user, I want the default to be 180 days without a **Visit**, so that a **Link** used only once or twice a year is kept.
+4. As the user, I want the default to be 90 days without a **Visit**, so that a **Link** that has not been used for a season goes away.
 5. As the user, I want to set the number of days with `UNUSED_AFTER_DAYS`, so that I can keep **Links** longer or shorter.
 6. As the user, I want an empty `UNUSED_AFTER_DAYS` to mean the default, so that a shell that exports it empty behaves like `PORT` does.
 7. As the user, I want a bad `UNUSED_AFTER_DAYS` (not a whole number from 1 to 36500) to stop the start with one clear line and no stack trace, so that I never lose **Links** because of a typo such as `0` or `1.5`.
@@ -56,13 +56,13 @@ The service remembers the **Last Visit** of every **Link**, and removes **Unused
   - Upgrade on load: a **Link** without the field and with `visits` 0 gets `null`. A **Link** without the field and with `visits` above 0 gets the clock's now. If any **Link** was filled in this way, the store writes the file once while opening, so that the moment is kept across restarts; when that write fails, opening fails with a `DataFileError` that names the file.
   - New operation: remove every **Unused Link** for a given number of days. A **Link** is unused when now minus (`lastVisitedAt`, or `createdAt` when it is `null`) is more than the number of days times 24 hours. It removes them all and writes the file once, only when something was removed, and returns the removed **Links**. When the write fails, nothing is removed from memory and the error is thrown.
 - **HTTP app**:
-  - It takes the number of days (default 180), a clock (default: the real time) and the interval between runs (default 24 hours) as options next to the data file, so that tests can set them.
+  - It takes the number of days (default 90), a clock (default: the real time) and the interval between runs (default 24 hours) as options next to the data file, so that tests can set them.
   - It runs the **Clean-up** once when it is created, before it returns the server, and then on a timer at the interval. The timer does not keep the process alive and is stopped when the server closes.
   - It prints one line on stdout per removed **Link**: `Removed unused Link <slug> (<url>): last Visit <ISO or never>, created <ISO>`.
   - A failing **Clean-up** at creation throws (so the start fails); a failing one on the timer prints the error to stderr and the server keeps running.
   - All responses that show a **Link** (`POST /links`, `GET /links/<slug>`) include `lastVisitedAt`.
 - **Entry point**:
-  - Reads `UNUSED_AFTER_DAYS` next to `PORT`, before the app is created: unset or exactly `""` → 180; a value matching `^[0-9]+$` from 1 to 36500 → that number; anything else → one line on stderr, `Invalid UNUSED_AFTER_DAYS "<value>": use a whole number of days from 1 to 36500, or leave UNUSED_AFTER_DAYS unset for 180.` (the value as `JSON.stringify` writes it), exit code 1, nothing on stdout, the data file not read or created.
+  - Reads `UNUSED_AFTER_DAYS` next to `PORT`, before the app is created: unset or exactly `""` → 90; a value matching `^[0-9]+$` from 1 to 36500 → that number; anything else → one line on stderr, `Invalid UNUSED_AFTER_DAYS "<value>": use a whole number of days from 1 to 36500, or leave UNUSED_AFTER_DAYS unset for 90.` (the value as `JSON.stringify` writes it), exit code 1, nothing on stdout, the data file not read or created.
   - The parsing lives in a small module of its own, like `PORT`'s.
   - A `DataFileError` from the start-up **Clean-up** or upgrade write is shown like the other data file errors: its message on stderr, exit code 1, no stack trace.
 - **Data file shape**: `{ "links": { "<slug>": { "url", "visits", "createdAt", "lastVisitedAt" } } }`. Everything else in the persistence (whole-file write, temp file, fsync, rename) stays as it is.
@@ -86,7 +86,7 @@ The service remembers the **Last Visit** of every **Link**, and removes **Unused
 ## Further Notes
 
 - This changes the out-of-scope line "Expiry of Links" of `docs/specs/link-shortener.md`: unused **Links** are now removed.
-- Karolis was asked three questions (decisions 1–3 of the factory); the spec follows the recommended options until they answer: 180 days and changeable, automatic at start and daily with a line per removed **Link**, and a removed **Slug** gone and free (`404`).
+- Karolis was asked three questions (decisions 1–3 of the factory); Karolis chose 90 days (decision 1); for decisions 2 and 3 the spec follows the recommended options until they answer: automatic at start and daily with a line per removed **Link**, and a removed **Slug** gone and free (`404`).
 - The data file stays one JSON file written whole on each change; the **Clean-up** keeps it small rather than changing how it is written.
 
 ## Decisions made without asking
