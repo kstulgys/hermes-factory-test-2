@@ -34,24 +34,31 @@ function isStoredLink(v) {
     typeof v.createdAt === 'string' && !Number.isNaN(Date.parse(v.createdAt));
 }
 
+export class DataFileError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'DataFileError';
+  }
+}
+
 function load(file) {
   let text;
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch (err) {
     if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return new Map();
-    throw new Error(`Cannot read data file ${file}: ${err.message}`);
+    throw new DataFileError(`Cannot read data file ${file}: ${err.message}`);
   }
   let data;
   try {
     data = JSON.parse(text);
   } catch (err) {
-    throw new Error(`Data file ${file} is not valid JSON: ${err.message}`);
+    throw new DataFileError(`Data file ${file} is not valid JSON: ${err.message}`);
   }
   const stored = data?.links;
   if (stored === null || typeof stored !== 'object' || Array.isArray(stored) ||
       !Object.keys(stored).every(isValidSlug) || !Object.values(stored).every(isStoredLink)) {
-    throw new Error(`Data file ${file} does not contain Link data`);
+    throw new DataFileError(`Data file ${file} does not contain Link data`);
   }
   return new Map(Object.entries(stored).map(([slug, v]) => [slug, { slug, url: v.url, visits: v.visits, createdAt: v.createdAt }]));
 }
