@@ -146,3 +146,17 @@ test('starting on a data file that is not valid Link data throws an error naming
     assert.throws(() => createApp({ dataFile }), (err) => err.message.includes(dataFile), content);
   }
 });
+
+test('a Link whose Slug is __proto__ survives a restart', async () => {
+  assert.equal((await post({ url: 'https://example.com/p', slug: '__proto__' })).status, 201);
+  await stop();
+  await start();
+  const res = await fetch(`${base}/links/__proto__`);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).url, 'https://example.com/p');
+});
+
+test('a malformed percent-escape in the path is 404, not a hang', async () => {
+  const res = await fetch(`${base}/links/%E0%A4%A`, { signal: AbortSignal.timeout(2000) });
+  assert.equal(res.status, 404);
+});

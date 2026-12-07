@@ -53,8 +53,9 @@ export function openStore(file) {
   const links = load(file);
 
   function save() {
-    const out = {};
-    for (const [slug, { url, visits, createdAt }] of links) out[slug] = { url, visits, createdAt };
+    const out = Object.fromEntries(
+      [...links].map(([slug, { url, visits, createdAt }]) => [slug, { url, visits, createdAt }]),
+    );
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify({ links: out }, null, 2));

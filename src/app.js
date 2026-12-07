@@ -30,9 +30,15 @@ export function createApp({ dataFile }) {
       return send(res, 405, { error: 'Method not allowed' });
     }
     if (m) {
-      const link = store.get(decodeURIComponent(m[1]));
+      let slug;
+      try {
+        slug = decodeURIComponent(m[1]);
+      } catch {
+        return send(res, 404, { error: 'Link not found' });
+      }
+      const link = store.get(slug);
       if (!link) return send(res, 404, { error: 'Link not found' });
-      const { slug, url, visits, createdAt } = link;
+      const { url, visits, createdAt } = link;
       return send(res, 200, { slug, url, visits, createdAt });
     }
     if (path === '/links' && req.method === 'POST') {
