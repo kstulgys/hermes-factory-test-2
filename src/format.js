@@ -9,26 +9,30 @@ function assertNonNegativeNumber(value, label) {
   }
 }
 
+function roundToTenth(bytes, i) {
+  return Math.round((bytes / 1000 ** i) * 10) / 10;
+}
+
 export function formatBytes(bytes) {
   assertNonNegativeNumber(bytes, "formatBytes: bytes");
   let i = 0;
   while (i < UNITS.length - 1 && bytes >= 1000 ** (i + 1)) i++;
-  let n = Math.round((bytes / 1000 ** i) * 10) / 10;
+  let n = roundToTenth(bytes, i);
   if (n >= 1000 && i < UNITS.length - 1) {
     i++;
-    n = Math.round((bytes / 1000 ** i) * 10) / 10;
+    n = roundToTenth(bytes, i);
   }
   return `${n} ${UNITS[i]}`;
 }
 
 export function formatDuration(ms) {
   assertNonNegativeNumber(ms, "formatDuration: ms");
-  const total = Math.floor(ms / 1000);
+  const totalSeconds = Math.floor(ms / 1000);
   const parts = [
-    ["d", Math.floor(total / 86400)],
-    ["h", Math.floor((total % 86400) / 3600)],
-    ["m", Math.floor((total % 3600) / 60)],
-    ["s", total % 60],
+    ["d", Math.floor(totalSeconds / 86400)],
+    ["h", Math.floor((totalSeconds % 86400) / 3600)],
+    ["m", Math.floor((totalSeconds % 3600) / 60)],
+    ["s", totalSeconds % 60],
   ];
   const first = parts.findIndex(([, n]) => n !== 0);
   if (first === -1) return "0s";

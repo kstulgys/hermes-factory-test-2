@@ -24,6 +24,11 @@ test("formatBytes moves a value that rounds to 1000 to the next unit", () => {
   assert.equal(formatBytes(999950), "1 MB");
 });
 
+test("formatBytes carries to the next unit at GB too", () => {
+  assert.equal(formatBytes(999949999), "999.9 MB");
+  assert.equal(formatBytes(999950000), "1 GB");
+});
+
 test("formatBytes covers each unit up to PB and stays in PB above", () => {
   assert.equal(formatBytes(1e9), "1 GB");
   assert.equal(formatBytes(1e12), "1 TB");
