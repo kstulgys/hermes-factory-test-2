@@ -37,7 +37,7 @@ The service remembers the **Last Visit** of every **Link**, and removes **Unused
 19. As the user, I want the **Slug** of a removed **Link** to be free for a new **Link**, so that a good name is not lost for ever.
 20. As the user, I want every **Visit** to set the **Link**'s **Last Visit** to now, so that the **Clean-up** knows which **Links** are used.
 21. As the user, I want `HEAD /<slug>` and `GET /links/<slug>` not to change the **Last Visit**, so that link checkers and my own look-ups do not keep a **Link** alive; only a real **Visit** does.
-22. As the user, I want `GET /links/<slug>` to show `lastVisitedAt`, so that I can see when a **Link** was last used.
+22. As the user, I want `GET /links/<slug>` to show `lastVisitedAt`, so that I can see the **Last Visit** of a **Link**.
 23. As the user, I want a new **Link** to show `lastVisitedAt: null` in the create response, so that the shape of a **Link** is the same everywhere.
 24. As the user, I want the **Last Visit** to survive a restart, so that a restart does not make a **Link** look used or unused.
 25. As the user, I want a data file from before this feature to keep working, so that the upgrade needs no step from me.
