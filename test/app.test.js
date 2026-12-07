@@ -421,15 +421,13 @@ test('an old data file without lastVisitedAt is upgraded and the upgrade is kept
   assert.equal(await lookup('fresh'), null);
 });
 
-test('an old data file that cannot be rewritten fails to open with an error naming the file', async () => {
+test('an old data file that cannot be rewritten fails to open with an error naming the file', async (t) => {
+  if (process.getuid?.() === 0) return t.skip('root ignores directory permissions');
   await stop();
-  fs.mkdirSync(dataFile, { recursive: true });
-  fs.rmSync(dataFile, { recursive: true });
   fs.mkdirSync(path.dirname(dataFile), { recursive: true });
   fs.writeFileSync(dataFile, JSON.stringify({ links: { used: { url: 'https://example.com/', createdAt: '2020-01-01T00:00:00.000Z', visits: 1 } } }));
   fs.chmodSync(path.dirname(dataFile), 0o555);
   try {
-    if (process.getuid?.() === 0) return;
     assert.throws(() => createApp({ dataFile }), (err) => err.name === 'DataFileError' && err.message.includes(dataFile));
   } finally {
     fs.chmodSync(path.dirname(dataFile), 0o755);
@@ -442,7 +440,7 @@ test('a data file with a bad lastVisitedAt throws; null, missing and a date stri
   const base0 = { url: 'https://example.com/', visits: 0, createdAt: '2026-01-01T00:00:00.000Z' };
   for (const lastVisitedAt of [42, 'not a date', {}, true]) {
     fs.writeFileSync(dataFile, JSON.stringify({ links: { ok: { ...base0, lastVisitedAt } } }));
-    assert.throws(() => createApp({ dataFile, now: () => clock }), (err) => err.message.includes(dataFile), String(lastVisitedAt));
+    assert.throws(() => createApp({ dataFile, now: () => clock }), (err) => err.message.includes(dataFile) && err.message.includes('does not contain Link data'), String(lastVisitedAt));
   }
   for (const lastVisitedAt of [null, '2026-02-01T00:00:00.000Z']) {
     fs.writeFileSync(dataFile, JSON.stringify({ links: { ok: { ...base0, lastVisitedAt } } }));

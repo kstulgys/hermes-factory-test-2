@@ -28,12 +28,15 @@ function generateSlug() {
   return s;
 }
 
+function isDateString(v) {
+  return typeof v === 'string' && !Number.isNaN(Date.parse(v));
+}
+
 function isStoredLink(v) {
   return v !== null && typeof v === 'object' && typeof v.url === 'string' &&
     Number.isInteger(v.visits) && v.visits >= 0 &&
-    typeof v.createdAt === 'string' && !Number.isNaN(Date.parse(v.createdAt)) &&
-    (v.lastVisitedAt === undefined || v.lastVisitedAt === null ||
-      (typeof v.lastVisitedAt === 'string' && !Number.isNaN(Date.parse(v.lastVisitedAt))));
+    isDateString(v.createdAt) &&
+    (v.lastVisitedAt === undefined || v.lastVisitedAt === null || isDateString(v.lastVisitedAt));
 }
 
 export class DataFileError extends Error {
