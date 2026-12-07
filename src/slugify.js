@@ -10,7 +10,7 @@ export function slugify(text) {
   if (typeof text !== "string") {
     throw new TypeError("slugify: text must be a string");
   }
-  const folded = text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  const folded = text.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
   const lowered = folded
     .replace(LETTER_PATTERN, (c) => LETTER_MAP[c]);
   const words = lowered.match(/[a-z0-9]+/g) ?? [];
