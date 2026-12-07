@@ -89,7 +89,7 @@ for (const value of ['abc', '65536', '-1', '3000.5', '0x50', '1e3', ' 3000', '  
       `Invalid PORT ${JSON.stringify(value)}: use a whole number from 0 to 65535, or leave PORT unset for 3000.\n`,
     );
     assert.ok(!run.stderr.includes('    at '), 'no stack trace');
-    assert.ok(!run.stdout.includes('Listening'), 'must not listen');
+    assert.equal(run.stdout, '', 'nothing on stdout, in particular no Listening line');
     assert.equal(fs.existsSync(run.dataFile), false, 'data file must not be created');
   });
 }
