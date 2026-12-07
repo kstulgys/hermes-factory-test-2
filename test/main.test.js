@@ -12,8 +12,13 @@ const mainFile = path.join(root, 'src', 'main.js');
 const tempDirs = [];
 const children = [];
 
-afterEach(() => {
-  for (const child of children.splice(0)) child.kill('SIGKILL');
+afterEach(async () => {
+  const closing = [];
+  for (const run of children.splice(0)) {
+    if (run.child.exitCode === null && run.child.signalCode === null) run.child.kill('SIGKILL');
+    closing.push(run.exit);
+  }
+  await Promise.all(closing);
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -27,17 +32,22 @@ function start(port) {
   env.HOST = '127.0.0.1';
   env.DATA_FILE = path.join(dir, 'links.json');
   const child = spawn(process.execPath, [mainFile], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  children.push(child);
-  const run = { child, stdout: '', stderr: '', dataFile: env.DATA_FILE };
+  const run = { child, stdout: '', stderr: '', dataFile: env.DATA_FILE, closed: false };
+  children.push(run);
   child.stdout.on('data', (d) => { run.stdout += d; });
   child.stderr.on('data', (d) => { run.stderr += d; });
-  run.exit = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
+  run.exit = new Promise((resolve) => child.on('close', (code) => { run.closed = true; resolve(code); }));
   return run;
 }
 
 function waitForPort(run, timeoutMs = 5000) {
   return new Promise((resolve, reject) => {
     const timer = setInterval(check, 20);
+    run.exit.then((code) => {
+      if (/Listening on /.test(run.stdout)) return;
+      clearInterval(timer);
+      reject(new Error(`program exited with code ${code} before \"Listening on\"; stdout: ${JSON.stringify(run.stdout)}; stderr: ${JSON.stringify(run.stderr)}`));
+    });
     const deadline = Date.now() + timeoutMs;
     function check() {
       const m = /Listening on http:\/\/[^\s:]+:(\d+) /.exec(run.stdout);
@@ -74,7 +84,9 @@ function freePort() {
 async function assertPort3000Free() {
   await new Promise((resolve, reject) => {
     const s = net.createServer();
-    s.on('error', () => reject(new Error('port 3000 is already in use on this machine; this test needs it free')));
+    s.on('error', (err) => reject(err.code === 'EADDRINUSE'
+      ? new Error('port 3000 is already in use on this machine; this test needs it free')
+      : err));
     s.listen(3000, '127.0.0.1', () => s.close(resolve));
   });
 }
@@ -94,26 +106,26 @@ for (const value of ['abc', '65536', '-1', '3000.5', '0x50', '1e3', ' 3000', '  
   });
 }
 
-test('PORT unset listens on 3000', async () => {
+test('PORT unset listens on 3000', { timeout: 10000 }, async () => {
   await assertPort3000Free();
   assert.equal(await startGood(undefined), 3000);
 });
 
-test('PORT="" counts as unset and listens on 3000', async () => {
+test('PORT="" counts as unset and listens on 3000', { timeout: 10000 }, async () => {
   await assertPort3000Free();
   assert.equal(await startGood(''), 3000);
 });
 
-test('PORT=0 lets the system pick a free port', async () => {
+test('PORT=0 lets the system pick a free port', { timeout: 10000 }, async () => {
   assert.notEqual(await startGood('0'), 0);
 });
 
-test('an explicit free port is used', async () => {
+test('an explicit free port is used', { timeout: 10000 }, async () => {
   const port = await freePort();
   assert.equal(await startGood(String(port)), port);
 });
 
-test('leading zeros are allowed', async () => {
+test('leading zeros are allowed', { timeout: 10000 }, async () => {
   const port = await freePort();
   assert.equal(await startGood(`00${port}`), port);
 });
