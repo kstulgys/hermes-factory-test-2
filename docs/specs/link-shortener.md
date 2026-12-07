@@ -64,7 +64,7 @@ Every **Link** and every **Visit** count is written to a JSON file on disk befor
 - **Target URL.** Must parse with `new URL()`, use the `http:` or `https:` protocol, and be at most 2048 characters. Stored exactly as given.
 - **API contract.** All responses with a body are `application/json; charset=utf-8`.
   - `POST /links` → `201` with `{ slug, url, shortUrl, visits, createdAt }`, where `shortUrl` is built from the request's `Host` header: `http://<host>/<slug>`. Errors: `400` (body not a JSON object, bad `url`, bad `slug`), `409` (slug taken), `413` (body over 8 KB). The `Content-Type` header is not checked, so `curl -d` works as is.
-  - `GET /<slug>` → `302` with `Location: <url>` and an empty body; `404` when unknown. `HEAD /<slug>` → `302` without counting.
+  - `GET /<slug>` → `302` with `Location: <encoded url>` (`new URL(url).href`) and an empty body; `404` when unknown. `HEAD /<slug>` → `302` without counting.
   - `GET /links/<slug>` → `200` with `{ slug, url, visits, createdAt }`; `404` when unknown.
   - Errors: `{ "error": "<message>" }`. Known paths with a wrong method → `405` with an `Allow` header. Anything else (including `GET /` and `GET /links`) → `404`.
 - **Visit counting** happens only on `GET /<slug>`, and the count is saved before the redirect is sent.
