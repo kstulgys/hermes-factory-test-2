@@ -129,6 +129,23 @@ export function openStore(file, { now = () => new Date() } = {}) {
       }
       return link;
     },
+    // Removes every Unused Link (idle strictly longer than `days` days); one write, only if any removed.
+    removeUnused(days) {
+      const limit = days * 24 * 60 * 60 * 1000;
+      const nowMs = now().getTime();
+      const removed = [...links.values()].filter(
+        (l) => nowMs - Date.parse(l.lastVisitedAt ?? l.createdAt) > limit,
+      );
+      if (removed.length === 0) return removed;
+      for (const l of removed) links.delete(l.slug);
+      try {
+        save();
+      } catch (err) {
+        for (const l of removed) links.set(l.slug, l);
+        throw err;
+      }
+      return removed;
+    },
     create({ url, slug }) {
       if (!isValidUrl(url)) return { ok: false, reason: 'invalid-url' };
       if (slug !== undefined && !isValidSlug(slug)) {
