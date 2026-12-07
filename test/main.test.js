@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const mainFile = path.join(root, 'src', 'main.js');
 const tempDirs = [];
+const readOnlyDirs = [];
 const children = [];
 
 afterEach(async () => {
@@ -19,7 +20,10 @@ afterEach(async () => {
     closing.push(run.exit);
   }
   await Promise.all(closing);
-  for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of readOnlyDirs.splice(0)) fs.chmodSync(dir, 0o755);
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // Starts the real program. `port` undefined = PORT unset.
@@ -29,8 +33,14 @@ function start(port, opts = {}) {
   tempDirs.push(dir);
   if (opts.content !== undefined) fs.writeFileSync(path.join(dir, 'links.json'), opts.content);
   if (opts.dataFileIsDir) fs.mkdirSync(path.join(dir, 'links.json'));
+  if (opts.readOnlyDir) {
+    readOnlyDirs.push(dir);
+    fs.chmodSync(dir, 0o555);
+  }
   const env = { ...process.env };
   delete env.PORT;
+  delete env.UNUSED_AFTER_DAYS;
+  if (opts.unusedAfterDays !== undefined) env.UNUSED_AFTER_DAYS = opts.unusedAfterDays;
   if (port !== undefined) env.PORT = port;
   env.HOST = '127.0.0.1';
   env.DATA_FILE = path.join(dir, 'links.json');
@@ -162,4 +172,57 @@ test('a directory as data file stops the start', { timeout: 10000 }, async () =>
   const run = start('0', { dataFileIsDir: true });
   await assertStartStopped(run, (err) => assert.ok(
     err.startsWith(`Cannot read data file ${run.dataFile}: `), err));
+});
+
+for (const value of ['0', 'abc', '1.5', '-1', '36501', ' 30']) {
+  test(`UNUSED_AFTER_DAYS=${JSON.stringify(value)} stops the start with one clear line`, { timeout: 10000 }, async () => {
+    const run = start('0', { unusedAfterDays: value });
+    await assertStartStopped(run, (err) => assert.equal(
+      err,
+      `Invalid UNUSED_AFTER_DAYS ${JSON.stringify(value)}: use a whole number of days from 1 to 36500, or leave UNUSED_AFTER_DAYS unset for 90.\n`,
+    ));
+    assert.equal(fs.existsSync(run.dataFile), false, 'data file must not be created');
+  });
+}
+
+for (const value of ['', '30', '007', '36500']) {
+  test(`UNUSED_AFTER_DAYS=${JSON.stringify(value)} starts normally`, { timeout: 10000 }, async () => {
+    const run = start('0', { unusedAfterDays: value });
+    await waitForPort(run);
+    run.child.kill('SIGTERM');
+    await run.exit;
+  });
+}
+
+const oldLink = { url: 'https://example.com/old', visits: 0, createdAt: '2000-01-01T00:00:00.000Z', lastVisitedAt: null };
+
+test('start-up Clean-up removes an Unused Link and prints the line before Listening', { timeout: 10000 }, async () => {
+  const run = start('0', { content: JSON.stringify({ links: { old: oldLink, fresh: { ...oldLink, url: 'https://example.com/f', createdAt: new Date().toISOString() } } }) });
+  const port = await waitForPort(run);
+  const line = 'Removed unused Link old (https://example.com/old): last Visit never, created 2000-01-01T00:00:00.000Z';
+  assert.ok(run.stdout.indexOf(line) !== -1 && run.stdout.indexOf(line) < run.stdout.indexOf('Listening on'), run.stdout);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/links/old`)).status, 404);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/links/fresh`)).status, 200);
+  run.child.kill('SIGTERM');
+  await run.exit;
+});
+
+test('UNUSED_AFTER_DAYS is passed on: a Link a few days old goes with 1, stays with the default', { timeout: 10000 }, async () => {
+  const content = JSON.stringify({ links: { mid: { ...oldLink, createdAt: new Date(Date.now() - 5 * 86400000).toISOString() } } });
+  const kept = start('0', { content });
+  const keptPort = await waitForPort(kept);
+  assert.equal((await fetch(`http://127.0.0.1:${keptPort}/links/mid`)).status, 200);
+  kept.child.kill('SIGTERM');
+  await kept.exit;
+  const gone = start('0', { content, unusedAfterDays: '1' });
+  const gonePort = await waitForPort(gone);
+  assert.equal((await fetch(`http://127.0.0.1:${gonePort}/links/mid`)).status, 404);
+  gone.child.kill('SIGTERM');
+  await gone.exit;
+});
+
+test('a start-up Clean-up that cannot write stops the start with the store message', { timeout: 10000 }, async (t) => {
+  if (process.getuid?.() === 0) return t.skip('root ignores directory permissions');
+  const run = start('0', { content: JSON.stringify({ links: { old: oldLink } }), readOnlyDir: true });
+  await assertStartStopped(run, (err) => assert.ok(err.startsWith(`Cannot write data file ${run.dataFile}: `), err));
 });

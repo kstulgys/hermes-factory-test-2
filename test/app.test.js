@@ -7,9 +7,10 @@ import path from 'node:path';
 import { createApp } from '../src/app.js';
 
 let dir, dataFile, server, base;
+let clock = new Date('2026-03-01T10:00:00.000Z');
 
 async function start() {
-  server = createApp({ dataFile });
+  server = createApp({ dataFile, now: () => clock });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
 }
@@ -22,6 +23,7 @@ const post = (body, opts = {}) =>
   fetch(`${base}/links`, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), ...opts });
 
 beforeEach(async () => {
+  clock = new Date('2026-03-01T10:00:00.000Z');
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'links-'));
   dataFile = path.join(dir, 'sub', 'links.json');
   await start();
@@ -48,7 +50,7 @@ test('GET /links/<slug> returns the Link; unknown Slug is 404; Slugs are case-se
   const res = await fetch(`${base}/links/Abc`);
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), {
-    slug: 'Abc', url: 'https://example.com/a', visits: 0, createdAt: created.createdAt,
+    slug: 'Abc', url: 'https://example.com/a', visits: 0, createdAt: created.createdAt, lastVisitedAt: null,
   });
   const missing = await fetch(`${base}/links/abc`);
   assert.equal(missing.status, 404);
@@ -98,11 +100,11 @@ test('POST /links with a body that is not a JSON object is 400', async () => {
 
 test('POST /links with a body over 8 KB is 413; exactly 8 KB is accepted', async () => {
   const pad = (n) => JSON.stringify({ url: 'https://example.com/', pad: 'x'.repeat(n) });
-  const base0 = pad(0).length;
-  const over = await post(pad(8 * 1024 - base0 + 1));
+  const emptyPadLength = pad(0).length;
+  const over = await post(pad(8 * 1024 - emptyPadLength + 1));
   assert.equal(over.status, 413);
   assert.equal(typeof (await over.json()).error, 'string');
-  const exact = await post(pad(8 * 1024 - base0));
+  const exact = await post(pad(8 * 1024 - emptyPadLength));
   assert.equal(exact.status, 201);
 });
 
@@ -135,7 +137,7 @@ test('a Link survives a restart, and the data folder is created on first write',
   await stop();
   await start();
   const got = await (await fetch(`${base}/links/keep`)).json();
-  assert.deepEqual(got, { slug: 'keep', url: 'https://example.com/a', visits: 0, createdAt: created.createdAt });
+  assert.deepEqual(got, { slug: 'keep', url: 'https://example.com/a', visits: 0, createdAt: created.createdAt, lastVisitedAt: null });
   assert.equal((await fetch(`${base}/links/${generated.slug}`)).status, 200);
 });
 
@@ -371,4 +373,104 @@ test('a redirect that cannot be built answers 500 and counts no Visit', async ()
   assert.equal(res.status, 500);
   assert.deepEqual(await res.json(), { error: 'Internal server error' });
   assert.equal(await visitsOf('bad'), 0);
+});
+
+test('a new Link shows lastVisitedAt null on create and on look-up', async () => {
+  const created = await (await post({ url: 'https://example.com/a', slug: 'lv' })).json();
+  assert.equal(created.lastVisitedAt, null);
+  assert.equal((await (await fetch(`${base}/links/lv`)).json()).lastVisitedAt, null);
+});
+
+test('GET /<slug> sets lastVisitedAt to the clock; HEAD and look-up leave it', async () => {
+  await post({ url: 'https://example.com/a', slug: 'lv' });
+  const lookup = async () => (await (await fetch(`${base}/links/lv`)).json()).lastVisitedAt;
+  clock = new Date('2026-03-02T00:00:00.000Z');
+  await follow('lv', 'HEAD');
+  assert.equal(await lookup(), null);
+  await follow('lv');
+  assert.equal(await lookup(), '2026-03-02T00:00:00.000Z');
+  clock = new Date('2026-03-05T00:00:00.000Z');
+  await follow('lv', 'HEAD');
+  assert.equal(await lookup(), '2026-03-02T00:00:00.000Z');
+  await follow('lv');
+  assert.equal(await lookup(), '2026-03-05T00:00:00.000Z');
+});
+
+test('lastVisitedAt survives a restart', async () => {
+  await post({ url: 'https://example.com/a', slug: 'lv' });
+  await follow('lv');
+  await stop();
+  clock = new Date('2026-04-01T00:00:00.000Z');
+  await start();
+  assert.equal((await (await fetch(`${base}/links/lv`)).json()).lastVisitedAt, '2026-03-01T10:00:00.000Z');
+});
+
+// Dates are recent enough not to be removed by the default 90-day Clean-up at start.
+test('an old data file without lastVisitedAt is upgraded and the upgrade is kept', async () => {
+  await stop();
+  fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+  const old = { url: 'https://example.com/', createdAt: '2026-02-01T00:00:00.000Z' };
+  fs.writeFileSync(dataFile, JSON.stringify({ links: { used: { ...old, visits: 3 }, fresh: { ...old, visits: 0 } } }));
+  const lookup = async (slug) => (await (await fetch(`${base}/links/${slug}`)).json()).lastVisitedAt;
+  await start();
+  assert.equal(await lookup('used'), '2026-03-01T10:00:00.000Z');
+  assert.equal(await lookup('fresh'), null);
+  await stop();
+  clock = new Date('2026-03-15T00:00:00.000Z');
+  await start();
+  assert.equal(await lookup('used'), '2026-03-01T10:00:00.000Z');
+  assert.equal(await lookup('fresh'), null);
+});
+
+test('an old data file without lastVisitedAt keeps a visited Link and removes an old never-visited one', async () => {
+  await stop();
+  fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+  const old = { url: 'https://example.com/', createdAt: '2020-01-01T00:00:00.000Z' };
+  fs.writeFileSync(dataFile, JSON.stringify({ links: { visited: { ...old, visits: 2 }, never: { ...old, visits: 0 } } }));
+  await start();
+  assert.equal((await fetch(`${base}/links/visited`)).status, 200);
+  assert.equal((await fetch(`${base}/links/never`)).status, 404);
+});
+
+test('an old data file that cannot be rewritten fails to open with an error naming the file', async (t) => {
+  if (process.getuid?.() === 0) return t.skip('root ignores directory permissions');
+  await stop();
+  fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+  fs.writeFileSync(dataFile, JSON.stringify({ links: { used: { url: 'https://example.com/', createdAt: '2020-01-01T00:00:00.000Z', visits: 1 } } }));
+  fs.chmodSync(path.dirname(dataFile), 0o555);
+  try {
+    assert.throws(() => createApp({ dataFile }), (err) => err.name === 'DataFileError' && err.message.includes(dataFile));
+  } finally {
+    fs.chmodSync(path.dirname(dataFile), 0o755);
+  }
+});
+
+test('a data file with a bad lastVisitedAt throws; null, missing and a date string are accepted', async () => {
+  await stop();
+  fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+  const validLink = { url: 'https://example.com/', visits: 0, createdAt: '2026-01-01T00:00:00.000Z' };
+  for (const lastVisitedAt of [42, 'not a date', {}, true]) {
+    fs.writeFileSync(dataFile, JSON.stringify({ links: { ok: { ...validLink, lastVisitedAt } } }));
+    assert.throws(() => createApp({ dataFile, now: () => clock }), (err) => err.message.includes(dataFile) && err.message.includes('does not contain Link data'), String(lastVisitedAt));
+  }
+  for (const lastVisitedAt of [null, '2026-02-01T00:00:00.000Z']) {
+    fs.writeFileSync(dataFile, JSON.stringify({ links: { ok: { ...validLink, lastVisitedAt } } }));
+    createApp({ dataFile, now: () => clock });
+  }
+});
+
+test('a Visit whose write fails puts back lastVisitedAt as well as the count', async (t) => {
+  if (process.getuid?.() === 0) return t.skip('root ignores directory permissions');
+  await post({ url: 'https://example.com/a', slug: 'lv' });
+  clock = new Date('2026-03-02T00:00:00.000Z');
+  fs.chmodSync(path.dirname(dataFile), 0o555);
+  try {
+    const res = await follow('lv');
+    assert.equal(res.status, 500);
+  } finally {
+    fs.chmodSync(path.dirname(dataFile), 0o755);
+  }
+  const got = await (await fetch(`${base}/links/lv`)).json();
+  assert.equal(got.visits, 0);
+  assert.equal(got.lastVisitedAt, null);
 });

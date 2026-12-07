@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { openStore, RESERVED_SLUG } from './link-store.js';
+import { openStore, RESERVED_SLUG, DAY_MS } from './link-store.js';
 
 function send(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -61,15 +61,38 @@ function shortUrlFor(req, slug) {
   return `http://${req.headers.host ?? own}/${slug}`;
 }
 
-export function createApp({ dataFile }) {
-  const store = openStore(dataFile);
-  return http.createServer((req, res) => {
+export function createApp({
+  dataFile,
+  now = () => new Date(),
+  unusedAfterDays = 90,
+  cleanupIntervalMs = DAY_MS,
+}) {
+  const store = openStore(dataFile, { now });
+  function cleanup() {
+    for (const link of store.removeUnused(unusedAfterDays)) {
+      console.log(
+        `Removed unused Link ${link.slug} (${link.url}): last Visit ${link.lastVisitedAt ?? 'never'}, created ${link.createdAt}`,
+      );
+    }
+  }
+  cleanup();
+  const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       if (!res.headersSent) send(res, 500, { error: 'Internal server error' });
       else res.destroy();
       if (!(err && err.code === 'ECONNRESET')) console.error(err);
     });
   });
+  const timer = setInterval(() => {
+    try {
+      cleanup();
+    } catch (err) {
+      console.error(err);
+    }
+  }, cleanupIntervalMs);
+  timer.unref();
+  server.on('close', () => clearInterval(timer));
+  return server;
 
   async function handle(req, res) {
     const path = new URL(req.url, 'http://x').pathname;
@@ -79,8 +102,8 @@ export function createApp({ dataFile }) {
       const slug = decodeSlug(lookupMatch[1]);
       const link = slug === undefined ? undefined : store.get(slug);
       if (!link) return send(res, 404, { error: 'Link not found' });
-      const { url, visits, createdAt } = link;
-      return send(res, 200, { slug, url, visits, createdAt });
+      const { url, visits, createdAt, lastVisitedAt } = link;
+      return send(res, 200, { slug, url, visits, createdAt, lastVisitedAt });
     }
     if (path === '/links' && req.method !== 'POST') {
       if (req.method === 'GET') return send(res, 404, { error: 'Not found' });
