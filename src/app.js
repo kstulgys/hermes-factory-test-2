@@ -61,8 +61,8 @@ function shortUrlFor(req, slug) {
   return `http://${req.headers.host ?? own}/${slug}`;
 }
 
-export function createApp({ dataFile }) {
-  const store = openStore(dataFile);
+export function createApp({ dataFile, now = () => new Date() }) {
+  const store = openStore(dataFile, { now });
   return http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       if (!res.headersSent) send(res, 500, { error: 'Internal server error' });
@@ -79,8 +79,8 @@ export function createApp({ dataFile }) {
       const slug = decodeSlug(lookupMatch[1]);
       const link = slug === undefined ? undefined : store.get(slug);
       if (!link) return send(res, 404, { error: 'Link not found' });
-      const { url, visits, createdAt } = link;
-      return send(res, 200, { slug, url, visits, createdAt });
+      const { url, visits, createdAt, lastVisitedAt } = link;
+      return send(res, 200, { slug, url, visits, createdAt, lastVisitedAt });
     }
     if (path === '/links' && req.method !== 'POST') {
       if (req.method === 'GET') return send(res, 404, { error: 'Not found' });
