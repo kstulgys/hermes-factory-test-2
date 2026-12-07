@@ -23,9 +23,12 @@ afterEach(async () => {
 });
 
 // Starts the real program. `port` undefined = PORT unset.
-function start(port) {
+// `opts.content` is written to DATA_FILE first; `opts.dataFileIsDir` makes DATA_FILE a directory.
+function start(port, opts = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'main-test-'));
   tempDirs.push(dir);
+  if (opts.content !== undefined) fs.writeFileSync(path.join(dir, 'links.json'), opts.content);
+  if (opts.dataFileIsDir) fs.mkdirSync(path.join(dir, 'links.json'));
   const env = { ...process.env };
   delete env.PORT;
   if (port !== undefined) env.PORT = port;
@@ -128,4 +131,35 @@ test('an explicit free port is used', { timeout: 10000 }, async () => {
 test('leading zeros are allowed', { timeout: 10000 }, async () => {
   const port = await freePort();
   assert.equal(await startGood(`00${port}`), port);
+});
+
+async function assertStartStopped(run, expectStderr) {
+  const code = await run.exit;
+  assert.equal(code, 1);
+  expectStderr(run.stderr);
+  assert.ok(run.stderr.endsWith('\n') && run.stderr.indexOf('\n') === run.stderr.length - 1, 'one line');
+  assert.ok(!run.stderr.includes('    at '), 'no stack trace');
+  assert.equal(run.stdout, '', 'nothing on stdout');
+}
+
+test('broken JSON in the data file stops the start with the store message', { timeout: 10000 }, async () => {
+  const content = '{"links": ';
+  const run = start('0', { content });
+  await assertStartStopped(run, (err) => assert.ok(
+    err.startsWith(`Data file ${run.dataFile} is not valid JSON: `), err));
+  assert.equal(fs.readFileSync(run.dataFile, 'utf8'), content);
+});
+
+test('valid JSON that is not Link data stops the start', { timeout: 10000 }, async () => {
+  const content = '{"links": []}';
+  const run = start('0', { content });
+  await assertStartStopped(run, (err) => assert.equal(
+    err, `Data file ${run.dataFile} does not contain Link data\n`));
+  assert.equal(fs.readFileSync(run.dataFile, 'utf8'), content);
+});
+
+test('a directory as data file stops the start', { timeout: 10000 }, async () => {
+  const run = start('0', { dataFileIsDir: true });
+  await assertStartStopped(run, (err) => assert.ok(
+    err.startsWith(`Cannot read data file ${run.dataFile}: `), err));
 });
