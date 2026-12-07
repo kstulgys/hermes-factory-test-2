@@ -114,4 +114,5 @@ Every **Link** and every **Visit** count is written to a JSON file on disk befor
 - **`HEAD /links/<slug>` is allowed (`200`, no body; `Allow: GET, HEAD`)**: HEAD is normal on any GET resource (added after review).
 - **`fsync` the temp file before the rename**: so a power loss can't leave an empty data file (added after review).
 - **`shortUrl` falls back to the server's own address when there is no `Host` header**: never `http://undefined/…` (added after review).
+- **The `Location` header carries the Target URL in its encoded form (`new URL(url).href`: non-ASCII path, query and fragment percent-encoded, non-ASCII host in punycode), and the Visit is counted only once the redirect is known to be sendable**: a raw `Ž` is not allowed in an HTTP header, and a failed redirect must not count a Visit; the stored Target URL and the JSON responses keep the URL exactly as given (added after Karolis found a 500 on `https://lt.wikipedia.org/wiki/Žemė`).
 - **Three modules: link store, HTTP app, entry point**: keeps validation and persistence behind one small interface.
