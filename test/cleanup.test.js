@@ -59,7 +59,7 @@ test('Links used or created within the days stay, including an old Link with a r
   assert.equal(await status('/links/visited'), 200);
 });
 
-test('a Link visited long ago is removed even though it was created later than its Last Visit would suggest', async () => {
+test('a Link whose Last Visit is over 90 days ago is removed', async () => {
   writeLinks({ stale: { createdAt: ago(300 * DAY), visits: 1, lastVisitedAt: ago(100 * DAY) } });
   await start();
   assert.equal(await status('/links/stale'), 404);
@@ -92,7 +92,7 @@ test('prints one line per removed Link, and nothing when none are removed', asyn
   const lines = [];
   t.mock.method(console, 'log', (l) => lines.push(l));
   const created = ago(91 * DAY);
-  const visited = ago(95 * DAY - 0);
+  const visited = ago(95 * DAY);
   writeLinks({
     one: { createdAt: created },
     two: { createdAt: ago(300 * DAY), visits: 2, lastVisitedAt: visited },
@@ -118,9 +118,16 @@ test('the timer removes a Link while the server runs, and stops after close', { 
   clock = new Date(NOW.getTime() + 20 * DAY);
   while ((await status('/links/soon')) !== 404) await new Promise((r) => setTimeout(r, 20));
   assert.equal(lines.length, 2);
+});
+
+test('after the server closes the timer no longer runs', { timeout: 10000 }, async (t) => {
+  const lines = [];
+  t.mock.method(console, 'log', (l) => lines.push(l));
+  writeLinks({ later: { createdAt: ago(80 * DAY) } });
+  await start({ cleanupIntervalMs: 20 });
   await stop();
-  lines.length = 0;
-  await new Promise((r) => setTimeout(r, 100));
+  clock = new Date(NOW.getTime() + 20 * DAY); // now the Link is unused, but nobody is cleaning
+  await new Promise((r) => setTimeout(r, 150));
   assert.deepEqual(lines, []);
 });
 

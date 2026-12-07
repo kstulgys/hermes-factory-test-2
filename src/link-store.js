@@ -133,18 +133,18 @@ export function openStore(file, { now = () => new Date() } = {}) {
     removeUnused(days) {
       const limit = days * 24 * 60 * 60 * 1000;
       const nowMs = now().getTime();
-      const removed = [...links.values()].filter(
+      const unused = [...links.values()].filter(
         (l) => nowMs - Date.parse(l.lastVisitedAt ?? l.createdAt) > limit,
       );
-      if (removed.length === 0) return removed;
-      for (const l of removed) links.delete(l.slug);
+      if (unused.length === 0) return unused;
+      for (const l of unused) links.delete(l.slug);
       try {
         save();
       } catch (err) {
-        for (const l of removed) links.set(l.slug, l);
+        for (const l of unused) links.set(l.slug, l);
         throw err;
       }
-      return removed;
+      return unused;
     },
     create({ url, slug }) {
       if (!isValidUrl(url)) return { ok: false, reason: 'invalid-url' };

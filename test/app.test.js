@@ -405,6 +405,7 @@ test('lastVisitedAt survives a restart', async () => {
   assert.equal((await (await fetch(`${base}/links/lv`)).json()).lastVisitedAt, '2026-03-01T10:00:00.000Z');
 });
 
+// Dates are recent enough not to be removed by the default 90-day Clean-up at start.
 test('an old data file without lastVisitedAt is upgraded and the upgrade is kept', async () => {
   await stop();
   fs.mkdirSync(path.dirname(dataFile), { recursive: true });
