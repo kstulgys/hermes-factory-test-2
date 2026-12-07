@@ -15,6 +15,7 @@ export function median(numbers) {
   if (numbers.length === 0) {
     throw new RangeError("median: numbers must not be empty");
   }
+  // Compare with < / >, not a - b: Infinity - Infinity is NaN.
   const sorted = [...numbers].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const mid = Math.floor(sorted.length / 2);
   if (sorted.length % 2 === 1) return sorted[mid];
