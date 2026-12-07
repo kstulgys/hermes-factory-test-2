@@ -1,3 +1,55 @@
 # hermes-factory-test-2
 
 A second throwaway repository for testing pull requests from a Hermes software factory. It has one workflow, and its `check` job must pass before a change can merge into `main`.
+
+## Link shortener
+
+A small HTTP service you run on your own machine. It turns long URLs into short ones and counts how often each short address is followed. It needs only Node (no `npm install`); data is kept in a JSON file, so Links and Visit counts survive restarts.
+
+### Start
+
+```
+npm start
+```
+
+It prints the address it listens on. Configure it with environment variables:
+
+| Variable    | Default           | Meaning                                              |
+| ----------- | ----------------- | ---------------------------------------------------- |
+| `PORT`      | `3000`            | Port to listen on                                    |
+| `HOST`      | `127.0.0.1`       | Host to listen on (localhost only by default)        |
+| `DATA_FILE` | `data/links.json` | Where Links are stored (relative to the repository)  |
+
+### Endpoints
+
+Create a Link (`slug` is optional; one is generated if missing):
+
+```
+curl -i -d '{"url": "https://example.com/some/long/path", "slug": "demo"}' http://127.0.0.1:3000/links
+```
+
+`201` with `{ slug, url, shortUrl, visits, createdAt }`; `400` for a bad `url`, bad `slug` (letters, digits, `-`, `_`, up to 64 characters, not `links`) or a body that is not a JSON object; `409` if the slug is taken; `413` if the body is over 8 KB.
+
+Follow a Link (counts one Visit):
+
+```
+curl -i http://127.0.0.1:3000/demo
+```
+
+`302` with a `Location` header holding the Target URL; `404` for an unknown slug. `HEAD` answers the same without counting a Visit:
+
+```
+curl -I http://127.0.0.1:3000/demo
+```
+
+Other methods on a slug answer `405`.
+
+Look up a Link (does not count a Visit):
+
+```
+curl -i http://127.0.0.1:3000/links/demo
+```
+
+`200` with `{ slug, url, visits, createdAt }`; `404` for an unknown slug.
+
+Errors are JSON: `{ "error": "..." }`. Wrong methods answer `405` with an `Allow` header.
