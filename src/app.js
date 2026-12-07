@@ -68,15 +68,15 @@ export function createApp({ dataFile }) {
       const { link } = result;
       return send(res, 201, { ...link, shortUrl: `http://${req.headers.host}/${link.slug}` });
     }
-    const f = /^\/([^/]+)$/.exec(path);
-    if (f && f[1] !== 'links') {
+    const followMatch = /^\/([^/]+)$/.exec(path);
+    if (followMatch && followMatch[1] !== 'links') {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         res.setHeader('Allow', 'GET, HEAD');
         return send(res, 405, { error: 'Method not allowed' });
       }
       let slug;
       try {
-        slug = decodeURIComponent(f[1]);
+        slug = decodeURIComponent(followMatch[1]);
       } catch {
         return send(res, 404, { error: 'Link not found' });
       }

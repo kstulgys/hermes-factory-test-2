@@ -36,7 +36,13 @@ Follow a Link (counts one Visit):
 curl -i http://127.0.0.1:3000/demo
 ```
 
-`302` with a `Location` header holding the Target URL; `404` for an unknown slug. `HEAD` answers the same without counting a Visit.
+`302` with a `Location` header holding the Target URL; `404` for an unknown slug. `HEAD` answers the same without counting a Visit:
+
+```
+curl -I http://127.0.0.1:3000/demo
+```
+
+Other methods on a slug answer `405`.
 
 Look up a Link (does not count a Visit):
 
