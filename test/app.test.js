@@ -1,6 +1,7 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/app.js';
@@ -240,4 +241,22 @@ test('a failed disk write on a Visit is 500 and the count is not raised', async 
   assert.equal(await visitsOf('go'), 0);
   assert.equal((await follow('go')).status, 302);
   assert.equal(await visitsOf('go'), 1);
+});
+
+test('a client that disconnects mid-upload does not crash the server', async () => {
+  const sock = net.connect(server.address().port, '127.0.0.1');
+  await new Promise((r) => sock.once('connect', r));
+  sock.write('POST /links HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n{"url": "https');
+  await new Promise((r) => setTimeout(r, 50));
+  sock.destroy();
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await post({ url: 'https://example.com/ok' })).status, 201);
+});
+
+test('a body far over 8 KB reliably gets the JSON 413', async () => {
+  for (let i = 0; i < 5; i++) {
+    const res = await post(JSON.stringify({ url: 'https://example.com/', pad: 'x'.repeat(5 * 1024 * 1024) }));
+    assert.equal(res.status, 413);
+    assert.equal(typeof (await res.json()).error, 'string');
+  }
 });

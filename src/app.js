@@ -8,6 +8,33 @@ function send(res, status, body) {
 
 const MAX_BODY_BYTES = 8 * 1024;
 
+// Resolves with the body text, or null as soon as it exceeds the limit (the rest is not read).
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    const done = (value) => {
+      req.off('data', onData);
+      req.off('end', onEnd);
+      req.off('error', reject);
+      req.off('aborted', onAbort);
+      req.pause();
+      resolve(value);
+    };
+    const onData = (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) return done(null);
+      chunks.push(chunk);
+    };
+    const onEnd = () => done(Buffer.concat(chunks).toString('utf8'));
+    const onAbort = () => reject(Object.assign(new Error('aborted'), { code: 'ECONNRESET' }));
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', reject);
+    req.on('aborted', onAbort);
+  });
+}
+
 const STATUS = { 'slug-taken': 409, 'invalid-slug': 400, 'invalid-url': 400 };
 const MESSAGE = {
   'slug-taken': 'Slug is already taken',
@@ -50,17 +77,13 @@ export function createApp({ dataFile }) {
       return send(res, 200, { slug, url, visits, createdAt });
     }
     if (path === '/links' && req.method === 'POST') {
-      const chunks = [];
-      let size = 0;
-      for await (const chunk of req) {
-        size += chunk.length;
-        if (size > MAX_BODY_BYTES) {
-          res.setHeader('Connection', 'close');
-          return send(res, 413, { error: 'Body must be at most 8 KB' });
-        }
-        chunks.push(chunk);
+      const body = await readBody(req);
+      if (body === null) {
+        res.setHeader('Connection', 'close');
+        res.once('finish', () => req.destroy());
+        return send(res, 413, { error: 'Body must be at most 8 KB' });
       }
-      const raw = Buffer.concat(chunks).toString('utf8');
+      const raw = body;
       let parsed;
       try {
         parsed = JSON.parse(raw);
