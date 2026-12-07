@@ -53,3 +53,17 @@ curl -i http://127.0.0.1:3000/links/demo
 `200` with `{ slug, url, visits, createdAt }`; `404` for an unknown Slug. `HEAD /links/demo` answers `200` with the same headers and no body.
 
 Errors are JSON: `{ "error": "..." }`. Wrong methods answer `405` with an `Allow` header (`GET, HEAD` on `/links/<slug>` and `/<slug>`, `POST` on `/links`). If the Link data cannot be saved to disk, the request answers `500` and nothing changes: no Link is added and no Visit is counted.
+
+## Number helpers
+
+`median` accepts any iterable of numbers:
+
+```js
+import { median } from "./src/median.js";
+
+median([3, 1, 2]); // 2
+median(new Set([3, 1, 2])); // 2
+median([4, 1, 3, 2]); // 2.5 (mean of the two middle values)
+```
+
+An empty input throws a `RangeError`.
