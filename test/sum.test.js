@@ -23,37 +23,34 @@ test("does not modify the input array", () => {
   assert.deepEqual(input, [3, 1, 2]);
 });
 
+const notAnArray = {
+  name: "TypeError",
+  message: "sum: numbers must be an array",
+};
+const notANumber = {
+  name: "TypeError",
+  message: "sum: every element must be a number",
+};
+const nanError = {
+  name: "RangeError",
+  message: "sum: no element may be NaN",
+};
+
 test("non-array argument throws TypeError", () => {
   for (const bad of [5, "1,2", undefined, null, { length: 0 }]) {
-    assert.throws(() => sum(bad), {
-      name: "TypeError",
-      message: "sum: numbers must be an array",
-    });
+    assert.throws(() => sum(bad), notAnArray);
   }
 });
 
 test("non-number element throws TypeError", () => {
-  for (const bad of ["1", undefined, null, 1n]) {
-    assert.throws(() => sum([1, bad]), {
-      name: "TypeError",
-      message: "sum: every element must be a number",
-    });
+  for (const input of [[1, "1"], [1, undefined], [1, null], [1, 1n], [1, , 3]]) {
+    assert.throws(() => sum(input), notANumber);
   }
-  assert.throws(() => sum([1, , 3]), {
-    name: "TypeError",
-    message: "sum: every element must be a number",
-  });
 });
 
 test("NaN element throws RangeError; TypeError wins when both present", () => {
-  assert.throws(() => sum([1, NaN]), {
-    name: "RangeError",
-    message: "sum: no element may be NaN",
-  });
-  assert.throws(() => sum([NaN, "1"]), {
-    name: "TypeError",
-    message: "sum: every element must be a number",
-  });
+  assert.throws(() => sum([1, NaN]), nanError);
+  assert.throws(() => sum([NaN, "1"]), notANumber);
 });
 
 test("sum is a named export with no default export", async () => {
