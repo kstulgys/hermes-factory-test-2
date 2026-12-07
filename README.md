@@ -17,7 +17,7 @@ It prints the address it listens on. Configure it with environment variables:
 | Variable    | Default           | Meaning                                              |
 | ----------- | ----------------- | ---------------------------------------------------- |
 | `PORT`      | `3000`            | Port to listen on. Empty = 3000, `0` = any free port; any other value that is not a whole number from 0 to 65535 stops the start with a message. |
-| `UNUSED_AFTER_DAYS` | `90`      | Days without a Visit before a Link is removed (see Clean-up). Empty = 90; a whole number from 1 to 36500; any other value stops the start with a message. |
+| `UNUSED_AFTER_DAYS` | `90`      | Days without a Visit before a Link is removed (see Clean-up). Unset or empty = 90; a whole number from 1 to 36500; any other value stops the start with a message. |
 | `HOST`      | `127.0.0.1`       | Host to listen on (localhost only by default)        |
 | `DATA_FILE` | `data/links.json` | Where Links are stored (relative to the repository). A missing file starts empty; a file that cannot be read, is not valid JSON or does not hold Link data stops the start with a message. |
 

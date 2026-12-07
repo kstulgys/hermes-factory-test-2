@@ -6,13 +6,13 @@ import { parsePort } from './parse-port.js';
 import { parseUnusedAfterDays } from './parse-unused-after-days.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const parsed = parsePort(process.env.PORT);
-const days = parseUnusedAfterDays(process.env.UNUSED_AFTER_DAYS);
-if (parsed.error || days.error) {
-  console.error(parsed.error ?? days.error);
+const portResult = parsePort(process.env.PORT);
+const daysResult = parseUnusedAfterDays(process.env.UNUSED_AFTER_DAYS);
+if (portResult.error || daysResult.error) {
+  console.error(portResult.error ?? daysResult.error);
   process.exitCode = 1;
 } else {
-  start(parsed.port, days.days);
+  start(portResult.port, daysResult.days);
 }
 
 function start(port, unusedAfterDays) {
