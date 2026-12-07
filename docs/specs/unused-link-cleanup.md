@@ -77,8 +77,8 @@ The service remembers the **Last Visit** of every **Link**, and removes **Unused
 ## Out of Scope
 
 - Deleting or editing a single **Link** by hand, and listing all **Links**.
-- A **Clean-up** that Karolis starts by a request or a command (Decision 2 can still change this).
-- Keeping removed **Links** anywhere other than the console lines: no archive file, no `410 Gone` (Decision 3 can still change this).
+- A **Clean-up** that Karolis starts by a request or a command.
+- Keeping removed **Links** anywhere other than the console lines: no archive file, no `410 Gone`.
 - Making the data file smaller in other ways (format, compression, `node:sqlite`).
 - Per-**Visit** details beyond the **Last Visit**.
 - Running several server processes on one data file.
@@ -86,7 +86,7 @@ The service remembers the **Last Visit** of every **Link**, and removes **Unused
 ## Further Notes
 
 - This changes the out-of-scope line "Expiry of Links" of `docs/specs/link-shortener.md`: unused **Links** are now removed.
-- Karolis was asked three questions (decisions 1–3 of the factory); Karolis chose 90 days (decision 1); for decisions 2 and 3 the spec follows the recommended options until they answer: automatic at start and daily with a line per removed **Link**, and a removed **Slug** gone and free (`404`).
+- Karolis was asked three questions (decisions 1–3 of the factory); Karolis chose 90 days (decision 1) and approved the plan with the recommended options for the others: automatic at start and daily with a line per removed **Link**, and a removed **Slug** gone and free (`404`).
 - The data file stays one JSON file written whole on each change; the **Clean-up** keeps it small rather than changing how it is written.
 
 ## Decisions made without asking
