@@ -34,12 +34,30 @@ test("non-Latin letters and emoji are dropped", () => {
   assert.equal(slugify("a 🎉 b Жук"), "a-b");
 });
 
-test("is idempotent", () => {
-  for (const x of ["Hello, World!", "--a__b--", "Crème Brûlée", "!!!", ""]) {
-    assert.equal(slugify(slugify(x)), slugify(x));
-  }
-});
-
 test("folds accents to their base letters", () => {
   assert.equal(slugify("Crème Brûlée"), "creme-brulee");
+});
+
+test("folds letters that have no decomposition", () => {
+  assert.equal(slugify("Straße"), "strasse");
+  assert.equal(slugify("Æsir"), "aesir");
+  assert.equal(slugify("Søren Kierkegaard"), "soren-kierkegaard");
+  assert.equal(slugify("Œuvre"), "oeuvre");
+  assert.equal(slugify("Łódź"), "lodz");
+  assert.equal(slugify("Þór"), "thor");
+  assert.equal(slugify("Ðorđe"), "dorde");
+  assert.equal(slugify("Iı"), "ii");
+});
+
+const examples = [
+  "Hello World", "Version 2 Release 10", "Hello, World!",
+  "  many   spaces\there\n", "already-a-slug", "--a__b--", "", "   ", "!!!",
+  "a 🎉 b Жук", "Crème Brûlée", "Straße", "Æsir", "Søren Kierkegaard",
+  "Œuvre", "Łódź", "Þór", "Ðorđe", "Iı",
+];
+
+test("is idempotent", () => {
+  for (const x of examples) {
+    assert.equal(slugify(slugify(x)), slugify(x));
+  }
 });
