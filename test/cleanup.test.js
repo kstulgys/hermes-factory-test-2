@@ -60,9 +60,9 @@ test('Links used or created within the days stay, including an old Link with a r
 });
 
 test('a Link whose Last Visit is over 90 days ago is removed', async () => {
-  writeLinks({ stale: { createdAt: ago(300 * DAY), visits: 1, lastVisitedAt: ago(100 * DAY) } });
+  writeLinks({ unused: { createdAt: ago(300 * DAY), visits: 1, lastVisitedAt: ago(100 * DAY) } });
   await start();
-  assert.equal(await status('/links/stale'), 404);
+  assert.equal(await status('/links/unused'), 404);
 });
 
 test('boundary: exactly days x 24h ago is kept, 1 ms more is removed', async () => {
@@ -109,15 +109,15 @@ test('prints one line per removed Link, and nothing when none are removed', asyn
   assert.deepEqual(lines, []);
 });
 
-test('the timer removes a Link while the server runs, and stops after close', { timeout: 10000 }, async (t) => {
+test('the timer removes a Link while the server runs', { timeout: 10000 }, async (t) => {
   const lines = [];
   t.mock.method(console, 'log', (l) => lines.push(l));
-  writeLinks({ soon: { createdAt: ago(80 * DAY) }, later: { createdAt: ago(80 * DAY) } });
+  writeLinks({ soon: { createdAt: ago(80 * DAY) } });
   await start({ cleanupIntervalMs: 20 });
   assert.equal(await status('/links/soon'), 200);
   clock = new Date(NOW.getTime() + 20 * DAY);
   while ((await status('/links/soon')) !== 404) await new Promise((r) => setTimeout(r, 20));
-  assert.equal(lines.length, 2);
+  assert.equal(lines.length, 1);
 });
 
 test('after the server closes the timer no longer runs', { timeout: 10000 }, async (t) => {
@@ -132,16 +132,20 @@ test('after the server closes the timer no longer runs', { timeout: 10000 }, asy
 });
 
 test('a failing write during a timer Clean-up leaves the Links and the server running', { timeout: 10000 }, async (t) => {
+  if (process.getuid?.() === 0) return t.skip('root ignores directory permissions');
   const errors = [];
   t.mock.method(console, 'error', (e) => errors.push(e));
   writeLinks({ doomed: { createdAt: ago(80 * DAY) } });
   await start({ cleanupIntervalMs: 20 });
-  // A directory where the store writes its temp file makes every write fail.
-  fs.mkdirSync(`${dataFile}.${process.pid}.tmp`);
-  clock = new Date(NOW.getTime() + 20 * DAY);
-  while (errors.length === 0) await new Promise((r) => setTimeout(r, 20));
-  assert.equal(await status('/links/doomed'), 200);
-  assert.equal(await status('/nothing-here'), 404); // server still answers
+  fs.chmodSync(dir, 0o555); // a read-only folder makes every write fail
+  try {
+    clock = new Date(NOW.getTime() + 20 * DAY);
+    while (errors.length === 0) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(await status('/links/doomed'), 200);
+    assert.equal(await status('/nothing-here'), 404); // server still answers
+  } finally {
+    fs.chmodSync(dir, 0o755);
+  }
 });
 
 test('a failing write at start throws a DataFileError naming the data file', (t) => {

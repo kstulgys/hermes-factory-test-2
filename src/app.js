@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { openStore, RESERVED_SLUG } from './link-store.js';
+import { openStore, RESERVED_SLUG, DAY_MS } from './link-store.js';
 
 function send(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -61,8 +61,6 @@ function shortUrlFor(req, slug) {
   return `http://${req.headers.host ?? own}/${slug}`;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 export function createApp({
   dataFile,
   now = () => new Date(),
@@ -71,9 +69,9 @@ export function createApp({
 }) {
   const store = openStore(dataFile, { now });
   function cleanup() {
-    for (const l of store.removeUnused(unusedAfterDays)) {
+    for (const link of store.removeUnused(unusedAfterDays)) {
       console.log(
-        `Removed unused Link ${l.slug} (${l.url}): last Visit ${l.lastVisitedAt ?? 'never'}, created ${l.createdAt}`,
+        `Removed unused Link ${link.slug} (${link.url}): last Visit ${link.lastVisitedAt ?? 'never'}, created ${link.createdAt}`,
       );
     }
   }

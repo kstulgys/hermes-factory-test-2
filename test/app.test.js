@@ -100,11 +100,11 @@ test('POST /links with a body that is not a JSON object is 400', async () => {
 
 test('POST /links with a body over 8 KB is 413; exactly 8 KB is accepted', async () => {
   const pad = (n) => JSON.stringify({ url: 'https://example.com/', pad: 'x'.repeat(n) });
-  const base0 = pad(0).length;
-  const over = await post(pad(8 * 1024 - base0 + 1));
+  const emptyPadLength = pad(0).length;
+  const over = await post(pad(8 * 1024 - emptyPadLength + 1));
   assert.equal(over.status, 413);
   assert.equal(typeof (await over.json()).error, 'string');
-  const exact = await post(pad(8 * 1024 - base0));
+  const exact = await post(pad(8 * 1024 - emptyPadLength));
   assert.equal(exact.status, 201);
 });
 
@@ -422,6 +422,16 @@ test('an old data file without lastVisitedAt is upgraded and the upgrade is kept
   assert.equal(await lookup('fresh'), null);
 });
 
+test('an old data file without lastVisitedAt keeps a visited Link and removes an old never-visited one', async () => {
+  await stop();
+  fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+  const old = { url: 'https://example.com/', createdAt: '2020-01-01T00:00:00.000Z' };
+  fs.writeFileSync(dataFile, JSON.stringify({ links: { visited: { ...old, visits: 2 }, never: { ...old, visits: 0 } } }));
+  await start();
+  assert.equal((await fetch(`${base}/links/visited`)).status, 200);
+  assert.equal((await fetch(`${base}/links/never`)).status, 404);
+});
+
 test('an old data file that cannot be rewritten fails to open with an error naming the file', async (t) => {
   if (process.getuid?.() === 0) return t.skip('root ignores directory permissions');
   await stop();
@@ -438,13 +448,13 @@ test('an old data file that cannot be rewritten fails to open with an error nami
 test('a data file with a bad lastVisitedAt throws; null, missing and a date string are accepted', async () => {
   await stop();
   fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-  const base0 = { url: 'https://example.com/', visits: 0, createdAt: '2026-01-01T00:00:00.000Z' };
+  const validLink = { url: 'https://example.com/', visits: 0, createdAt: '2026-01-01T00:00:00.000Z' };
   for (const lastVisitedAt of [42, 'not a date', {}, true]) {
-    fs.writeFileSync(dataFile, JSON.stringify({ links: { ok: { ...base0, lastVisitedAt } } }));
+    fs.writeFileSync(dataFile, JSON.stringify({ links: { ok: { ...validLink, lastVisitedAt } } }));
     assert.throws(() => createApp({ dataFile, now: () => clock }), (err) => err.message.includes(dataFile) && err.message.includes('does not contain Link data'), String(lastVisitedAt));
   }
   for (const lastVisitedAt of [null, '2026-02-01T00:00:00.000Z']) {
-    fs.writeFileSync(dataFile, JSON.stringify({ links: { ok: { ...base0, lastVisitedAt } } }));
+    fs.writeFileSync(dataFile, JSON.stringify({ links: { ok: { ...validLink, lastVisitedAt } } }));
     createApp({ dataFile, now: () => clock });
   }
 });

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const mainFile = path.join(root, 'src', 'main.js');
 const tempDirs = [];
+const readOnlyDirs = [];
 const children = [];
 
 afterEach(async () => {
@@ -19,8 +20,8 @@ afterEach(async () => {
     closing.push(run.exit);
   }
   await Promise.all(closing);
+  for (const dir of readOnlyDirs.splice(0)) fs.chmodSync(dir, 0o755);
   for (const dir of tempDirs.splice(0)) {
-    if (dir.restore) { fs.chmodSync(dir.restore, 0o755); continue; }
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -33,7 +34,7 @@ function start(port, opts = {}) {
   if (opts.content !== undefined) fs.writeFileSync(path.join(dir, 'links.json'), opts.content);
   if (opts.dataFileIsDir) fs.mkdirSync(path.join(dir, 'links.json'));
   if (opts.readOnlyDir) {
-    tempDirs.unshift({ restore: dir });
+    readOnlyDirs.push(dir);
     fs.chmodSync(dir, 0o555);
   }
   const env = { ...process.env };
