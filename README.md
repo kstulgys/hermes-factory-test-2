@@ -36,7 +36,7 @@ Follow a Link (counts one Visit):
 curl -i http://127.0.0.1:3000/demo
 ```
 
-`302` with a `Location` header holding the Target URL; `404` for an unknown Slug. `HEAD` answers the same without counting a Visit:
+`302` with a `Location` header holding the encoded form of the Target URL (non-ASCII characters percent-encoded, a non-ASCII host in punycode; the stored Target URL and the JSON responses keep it as you gave it); `404` for an unknown Slug. `HEAD` answers the same without counting a Visit:
 
 ```
 curl -I http://127.0.0.1:3000/demo

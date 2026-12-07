@@ -116,9 +116,12 @@ export function createApp({ dataFile }) {
       if (req.method !== 'GET' && req.method !== 'HEAD') return methodNotAllowed(res, 'GET, HEAD');
       const slug = decodeSlug(followMatch[1]);
       if (slug === undefined) return send(res, 404, { error: 'Link not found' });
-      const link = req.method === 'GET' ? store.visit(slug) : store.get(slug);
-      if (!link) return send(res, 404, { error: 'Link not found' });
-      res.writeHead(302, { Location: link.url });
+      const found = store.get(slug);
+      if (!found) return send(res, 404, { error: 'Link not found' });
+      // Work out everything that can fail before a Visit is counted.
+      const location = new URL(found.url).href;
+      if (req.method === 'GET') store.visit(slug);
+      res.writeHead(302, { Location: location });
       return res.end();
     }
     send(res, 404, { error: 'Not found' });

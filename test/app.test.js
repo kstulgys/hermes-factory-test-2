@@ -333,3 +333,42 @@ test('with no data file the server starts with no Links', async () => {
   assert.equal((await follow('anything')).status, 404);
   assert.equal(fs.existsSync(path.dirname(dataFile)), false);
 });
+
+test('a Target URL with non-ASCII in the path redirects with the encoded Location and counts one Visit', async () => {
+  const url = 'https://lt.wikipedia.org/wiki/Žemė';
+  await post({ url, slug: 'zeme' });
+  const res = await follow('zeme');
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get('location'), 'https://lt.wikipedia.org/wiki/%C5%BDem%C4%97');
+  const link = await (await fetch(`${base}/links/zeme`)).json();
+  assert.equal(link.visits, 1);
+  assert.equal(link.url, url);
+});
+
+test('a non-ASCII host is redirected in punycode, on GET and HEAD', async () => {
+  await post({ url: 'https://žemė.lt/', slug: 'host' });
+  for (const method of ['GET', 'HEAD']) {
+    const res = await follow('host', method);
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get('location'), 'https://xn--em-9ma32b.lt/');
+    assert.match(res.headers.get('location'), /^https:\/\/xn--/);
+  }
+  assert.equal(await visitsOf('host'), 1);
+});
+
+test('a space or non-ASCII in the query is percent-encoded in Location', async () => {
+  await post({ url: 'https://example.com/a?q=a b&n=ž#frag ž', slug: 'q' });
+  const res = await follow('q');
+  assert.equal(res.headers.get('location'), 'https://example.com/a?q=a%20b&n=%C5%BE#frag%20%C5%BE');
+});
+
+test('a redirect that cannot be built answers 500 and counts no Visit', async () => {
+  await stop();
+  fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+  fs.writeFileSync(dataFile, JSON.stringify({ links: { bad: { url: 'not a url', visits: 0, createdAt: new Date().toISOString() } } }));
+  await start();
+  const res = await follow('bad');
+  assert.equal(res.status, 500);
+  assert.deepEqual(await res.json(), { error: 'Internal server error' });
+  assert.equal(await visitsOf('bad'), 0);
+});
