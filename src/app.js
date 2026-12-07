@@ -1,0 +1,67 @@
+import http from 'node:http';
+import { openStore } from './link-store.js';
+
+function send(res, status, body) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(body));
+}
+
+const MAX_BODY_BYTES = 8 * 1024;
+
+const STATUS = { 'slug-taken': 409, 'invalid-slug': 400, 'invalid-url': 400 };
+const MESSAGE = {
+  'slug-taken': 'Slug is already taken',
+  'invalid-url': 'url must be an absolute http or https URL of at most 2048 characters',
+  'invalid-slug': 'Slug must be 1-64 characters of A-Z, a-z, 0-9, - or _, and not "links"',
+};
+
+export function createApp({ dataFile }) {
+  const store = openStore(dataFile);
+  return http.createServer(async (req, res) => {
+    const path = new URL(req.url, 'http://x').pathname;
+    const m = /^\/links\/([^/]+)$/.exec(path);
+    if (m && req.method !== 'GET') {
+      res.setHeader('Allow', 'GET');
+      return send(res, 405, { error: 'Method not allowed' });
+    }
+    if (path === '/links' && req.method !== 'POST') {
+      if (req.method === 'GET') return send(res, 404, { error: 'Not found' });
+      res.setHeader('Allow', 'POST');
+      return send(res, 405, { error: 'Method not allowed' });
+    }
+    if (m) {
+      const link = store.get(decodeURIComponent(m[1]));
+      if (!link) return send(res, 404, { error: 'Link not found' });
+      const { slug, url, visits, createdAt } = link;
+      return send(res, 200, { slug, url, visits, createdAt });
+    }
+    if (path === '/links' && req.method === 'POST') {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > MAX_BODY_BYTES) {
+          res.setHeader('Connection', 'close');
+          return send(res, 413, { error: 'Body must be at most 8 KB' });
+        }
+        chunks.push(chunk);
+      }
+      const raw = Buffer.concat(chunks).toString('utf8');
+      let parsed;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        parsed = null;
+      }
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return send(res, 400, { error: 'Body must be a JSON object' });
+      }
+      const { url, slug } = parsed;
+      const result = store.create({ url, slug });
+      if (!result.ok) return send(res, STATUS[result.reason], { error: MESSAGE[result.reason] });
+      const { link } = result;
+      return send(res, 201, { ...link, shortUrl: `http://${req.headers.host}/${link.slug}` });
+    }
+    send(res, 404, { error: 'Not found' });
+  });
+}

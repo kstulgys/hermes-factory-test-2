@@ -1,0 +1,148 @@
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createApp } from '../src/app.js';
+
+let dir, dataFile, server, base;
+
+async function start() {
+  server = createApp({ dataFile });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+}
+async function stop() {
+  if (!server) return;
+  await new Promise((r) => { server.close(r); server.closeAllConnections(); });
+  server = null;
+}
+const post = (body, opts = {}) =>
+  fetch(`${base}/links`, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), ...opts });
+
+beforeEach(async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'links-'));
+  dataFile = path.join(dir, 'sub', 'links.json');
+  await start();
+});
+afterEach(async () => {
+  await stop();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('POST /links without slug creates a Link with a generated Slug', async () => {
+  const res = await post({ url: 'https://example.com/a' });
+  assert.equal(res.status, 201);
+  assert.equal(res.headers.get('content-type'), 'application/json; charset=utf-8');
+  const body = await res.json();
+  assert.match(body.slug, /^[A-Za-z0-9]{6}$/);
+  assert.equal(body.url, 'https://example.com/a');
+  assert.equal(body.shortUrl, `http://127.0.0.1:${server.address().port}/${body.slug}`);
+  assert.equal(body.visits, 0);
+  assert.equal(new Date(body.createdAt).toISOString(), body.createdAt);
+});
+
+test('GET /links/<slug> returns the Link; unknown Slug is 404; Slugs are case-sensitive', async () => {
+  const created = await (await post({ url: 'https://example.com/a', slug: 'Abc' })).json();
+  const res = await fetch(`${base}/links/Abc`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), {
+    slug: 'Abc', url: 'https://example.com/a', visits: 0, createdAt: created.createdAt,
+  });
+  const missing = await fetch(`${base}/links/abc`);
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get('content-type'), 'application/json; charset=utf-8');
+  assert.equal(typeof (await missing.json()).error, 'string');
+});
+
+test('POST /links with a taken Slug is 409 and keeps the original', async () => {
+  await post({ url: 'https://example.com/a', slug: 'mine' });
+  const res = await post({ url: 'https://example.com/b', slug: 'mine' });
+  assert.equal(res.status, 409);
+  assert.equal(typeof (await res.json()).error, 'string');
+  const got = await (await fetch(`${base}/links/mine`)).json();
+  assert.equal(got.url, 'https://example.com/a');
+});
+
+test('POST /links with an invalid Slug is 400', async () => {
+  for (const slug of ['has space', 'a/b', 'é', '', 'x'.repeat(65), 'links', 5]) {
+    const res = await post({ url: 'https://example.com/a', slug });
+    assert.equal(res.status, 400, `slug ${JSON.stringify(slug)}`);
+    assert.equal(typeof (await res.json()).error, 'string');
+  }
+  const ok = await post({ url: 'https://example.com/a', slug: 'x'.repeat(64) });
+  assert.equal(ok.status, 201);
+  assert.equal((await post({ url: 'https://example.com/a', slug: 'a_B-9' })).status, 201);
+});
+
+test('POST /links with an invalid url is 400', async () => {
+  const long = 'https://example.com/' + 'a'.repeat(2048 - 20 + 1);
+  for (const url of [undefined, 5, null, '', 'not a url', '/relative', 'javascript:alert(1)', 'ftp://example.com/', long]) {
+    const res = await post({ url });
+    assert.equal(res.status, 400, `url ${JSON.stringify(url)}`);
+    assert.equal(typeof (await res.json()).error, 'string');
+  }
+  const exact = 'http://example.com/' + 'a'.repeat(2048 - 19);
+  assert.equal(exact.length, 2048);
+  assert.equal((await post({ url: exact })).status, 201);
+});
+
+test('POST /links with a body that is not a JSON object is 400', async () => {
+  for (const body of ['not json', '', '[1]', '"str"', '5', 'null']) {
+    const res = await post(body);
+    assert.equal(res.status, 400, `body ${body}`);
+    assert.equal(typeof (await res.json()).error, 'string');
+  }
+});
+
+test('POST /links with a body over 8 KB is 413; exactly 8 KB is accepted', async () => {
+  const pad = (n) => JSON.stringify({ url: 'https://example.com/', pad: 'x'.repeat(n) });
+  const base0 = pad(0).length;
+  const over = await post(pad(8 * 1024 - base0 + 1));
+  assert.equal(over.status, 413);
+  assert.equal(typeof (await over.json()).error, 'string');
+  const exact = await post(pad(8 * 1024 - base0));
+  assert.equal(exact.status, 201);
+});
+
+test('wrong method on a known path is 405 with Allow; unknown paths are 404', async () => {
+  const cases = [
+    ['GET', '/links', 404],
+    ['GET', '/', 404],
+    ['GET', '/nope/deeper', 404],
+  ];
+  for (const [method, p, status] of cases) {
+    const res = await fetch(base + p, { method });
+    assert.equal(res.status, status, `${method} ${p}`);
+    assert.equal(res.headers.get('content-type'), 'application/json; charset=utf-8');
+    assert.equal(typeof (await res.json()).error, 'string');
+  }
+  const a = await fetch(`${base}/links`, { method: 'DELETE' });
+  assert.equal(a.status, 405);
+  assert.equal(a.headers.get('allow'), 'POST');
+  assert.equal(a.headers.get('content-type'), 'application/json; charset=utf-8');
+  const b = await fetch(`${base}/links/abc`, { method: 'POST', body: '{}' });
+  assert.equal(b.status, 405);
+  assert.equal(b.headers.get('allow'), 'GET');
+  assert.equal((await b.json()).error.length > 0, true);
+});
+
+test('a Link survives a restart, and the data folder is created on first write', async () => {
+  assert.equal(fs.existsSync(path.dirname(dataFile)), false);
+  const created = await (await post({ url: 'https://example.com/a', slug: 'keep' })).json();
+  const generated = await (await post({ url: 'https://example.com/g' })).json();
+  await stop();
+  await start();
+  const got = await (await fetch(`${base}/links/keep`)).json();
+  assert.deepEqual(got, { slug: 'keep', url: 'https://example.com/a', visits: 0, createdAt: created.createdAt });
+  assert.equal((await fetch(`${base}/links/${generated.slug}`)).status, 200);
+});
+
+test('starting on a data file that is not valid Link data throws an error naming the file', async () => {
+  await stop();
+  fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+  for (const content of ['{ broken', '[]', '{"links": []}', '{"links": {"a": {"url": 1}}}', '']) {
+    fs.writeFileSync(dataFile, content);
+    assert.throws(() => createApp({ dataFile }), (err) => err.message.includes(dataFile), content);
+  }
+});
