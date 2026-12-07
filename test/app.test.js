@@ -1,6 +1,7 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/app.js';
@@ -123,7 +124,7 @@ test('wrong method on a known path is 405 with Allow; unknown paths are 404', as
   assert.equal(a.headers.get('content-type'), 'application/json; charset=utf-8');
   const b = await fetch(`${base}/links/abc`, { method: 'POST', body: '{}' });
   assert.equal(b.status, 405);
-  assert.equal(b.headers.get('allow'), 'GET');
+  assert.equal(b.headers.get('allow'), 'GET, HEAD');
   assert.equal((await b.json()).error.length > 0, true);
 });
 
@@ -211,4 +212,124 @@ test('Visit counts survive a restart and keep counting from there', async () => 
   await stop();
   await start();
   assert.equal(await visitsOf('go'), 3);
+});
+
+test('a failed disk write on create is 500, leaves no Link, and the server keeps serving', async () => {
+  await stop();
+  const file = path.join(dir, 'a-file');
+  fs.writeFileSync(file, 'x');
+  dataFile = path.join(file, 'links.json');
+  await start();
+  const res = await post({ url: 'https://example.com/a', slug: 'nope' });
+  assert.equal(res.status, 500);
+  assert.equal(res.headers.get('content-type'), 'application/json; charset=utf-8');
+  assert.equal(typeof (await res.json()).error, 'string');
+  assert.equal((await fetch(`${base}/links/nope`)).status, 404);
+  assert.equal((await post({ url: 'https://example.com/a', slug: 'nope' })).status, 500);
+});
+
+test('a failed disk write on a Visit is 500 and the count is not raised', async () => {
+  await post({ url: 'https://example.com/a', slug: 'go' });
+  const folder = path.dirname(dataFile);
+  fs.renameSync(folder, `${folder}-moved`);
+  fs.writeFileSync(folder, 'blocker');
+  const res = await follow('go');
+  assert.equal(res.status, 500);
+  assert.equal(typeof (await res.json()).error, 'string');
+  fs.rmSync(folder);
+  fs.renameSync(`${folder}-moved`, folder);
+  assert.equal(await visitsOf('go'), 0);
+  assert.equal((await follow('go')).status, 302);
+  assert.equal(await visitsOf('go'), 1);
+});
+
+test('a client that disconnects mid-upload does not crash the server', async () => {
+  const sock = net.connect(server.address().port, '127.0.0.1');
+  await new Promise((r) => sock.once('connect', r));
+  sock.write('POST /links HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n{"url": "https');
+  await new Promise((r) => setTimeout(r, 50));
+  sock.destroy();
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await post({ url: 'https://example.com/ok' })).status, 201);
+});
+
+test('a body far over 8 KB reliably gets the JSON 413', async () => {
+  for (let i = 0; i < 5; i++) {
+    const res = await post(JSON.stringify({ url: 'https://example.com/', pad: 'x'.repeat(5 * 1024 * 1024) }));
+    assert.equal(res.status, 413);
+    assert.equal(typeof (await res.json()).error, 'string');
+  }
+});
+
+test('starting on a data file with a bad Slug key, visits or createdAt throws an error naming the file', async () => {
+  await stop();
+  fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+  const good = { url: 'https://example.com/', visits: 0, createdAt: '2026-01-01T00:00:00.000Z' };
+  const bad = [
+    { 'has space': good }, { links: good }, { '': good }, { ['x'.repeat(65)]: good },
+    { ok: { ...good, visits: -1 } }, { ok: { ...good, visits: 1.5 } }, { ok: { ...good, visits: '1' } },
+    { ok: { ...good, createdAt: 'yesterday' } }, { ok: { ...good, createdAt: 5 } },
+  ];
+  for (const links of bad) {
+    fs.writeFileSync(dataFile, JSON.stringify({ links }));
+    assert.throws(() => createApp({ dataFile }), (err) => err.message.includes(dataFile), JSON.stringify(links));
+  }
+  fs.writeFileSync(dataFile, JSON.stringify({ links: { ok: good, 'a_B-9': good } }));
+  createApp({ dataFile });
+});
+
+test('HEAD /links/<slug> is 200 with no body; 405 on that path says Allow: GET, HEAD', async () => {
+  await post({ url: 'https://example.com/a', slug: 'abc' });
+  const get = await fetch(`${base}/links/abc`);
+  const head = await fetch(`${base}/links/abc`, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+  assert.equal(head.headers.get('content-type'), get.headers.get('content-type'));
+  assert.equal((await fetch(`${base}/links/nope`, { method: 'HEAD' })).status, 404);
+  const res = await fetch(`${base}/links/abc`, { method: 'POST', body: '{}' });
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get('allow'), 'GET, HEAD');
+});
+
+function rawPost(port, host, body, headLines = '') {
+  return new Promise((resolve) => {
+    const sock = net.connect(port, host);
+    let data = '';
+    sock.on('data', (d) => { data += d; });
+    sock.on('close', () => resolve(data));
+    sock.write(`POST /links HTTP/1.0\r\n${headLines}Content-Length: ${body.length}\r\n\r\n${body}`);
+  });
+}
+
+test('shortUrl falls back to the server address when there is no Host header', async () => {
+  const raw = await rawPost(server.address().port, '127.0.0.1', JSON.stringify({ url: 'https://example.com/', slug: 'nh' }));
+  assert.match(raw, /^HTTP\/1\.1 201/);
+  assert.equal(JSON.parse(raw.split('\r\n\r\n')[1]).shortUrl, `http://127.0.0.1:${server.address().port}/nh`);
+});
+
+test('shortUrl fallback puts an IPv6 address in brackets', async (t) => {
+  await stop();
+  server = createApp({ dataFile });
+  try {
+    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '::1', resolve); });
+  } catch {
+    return t.skip('no IPv6 loopback');
+  }
+  const raw = await rawPost(server.address().port, '::1', JSON.stringify({ url: 'https://example.com/', slug: 'v6' }));
+  assert.equal(JSON.parse(raw.split('\r\n\r\n')[1]).shortUrl, `http://[::1]:${server.address().port}/v6`);
+});
+
+test('posting the same Target URL twice makes two Links with different Slugs', async () => {
+  const a = await (await post({ url: 'https://example.com/same' })).json();
+  const b = await (await post({ url: 'https://example.com/same' })).json();
+  assert.notEqual(a.slug, b.slug);
+  assert.equal((await fetch(`${base}/links/${a.slug}`)).status, 200);
+  assert.equal((await fetch(`${base}/links/${b.slug}`)).status, 200);
+});
+
+test('with no data file the server starts with no Links', async () => {
+  assert.equal(fs.existsSync(dataFile), false);
+  assert.equal((await fetch(`${base}/links/anything`)).status, 404);
+  assert.equal((await follow('anything')).status, 404);
+  assert.equal(fs.existsSync(path.dirname(dataFile)), false);
 });

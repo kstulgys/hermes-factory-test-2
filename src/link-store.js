@@ -4,7 +4,13 @@ import path from 'node:path';
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
+export const RESERVED_SLUG = 'links';
+
 const SLUG_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+function isValidSlug(slug) {
+  return typeof slug === 'string' && SLUG_PATTERN.test(slug) && slug !== RESERVED_SLUG;
+}
 
 function isValidUrl(url) {
   if (typeof url !== 'string' || url.length > 2048) return false;
@@ -24,7 +30,8 @@ function generateSlug() {
 
 function isStoredLink(v) {
   return v !== null && typeof v === 'object' && typeof v.url === 'string' &&
-    Number.isInteger(v.visits) && typeof v.createdAt === 'string';
+    Number.isInteger(v.visits) && v.visits >= 0 &&
+    typeof v.createdAt === 'string' && !Number.isNaN(Date.parse(v.createdAt));
 }
 
 function load(file) {
@@ -32,7 +39,7 @@ function load(file) {
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch (err) {
-    if (err.code === 'ENOENT') return new Map();
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return new Map();
     throw new Error(`Cannot read data file ${file}: ${err.message}`);
   }
   let data;
@@ -43,7 +50,7 @@ function load(file) {
   }
   const stored = data?.links;
   if (stored === null || typeof stored !== 'object' || Array.isArray(stored) ||
-      !Object.values(stored).every(isStoredLink)) {
+      !Object.keys(stored).every(isValidSlug) || !Object.values(stored).every(isStoredLink)) {
     throw new Error(`Data file ${file} does not contain Link data`);
   }
   return new Map(Object.entries(stored).map(([slug, v]) => [slug, { slug, url: v.url, visits: v.visits, createdAt: v.createdAt }]));
@@ -58,8 +65,19 @@ export function openStore(file) {
     );
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ links: out }, null, 2));
-    fs.renameSync(tmp, file);
+    try {
+      const fd = fs.openSync(tmp, 'w');
+      try {
+        fs.writeFileSync(fd, JSON.stringify({ links: out }, null, 2));
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(tmp, file);
+    } catch (err) {
+      fs.rmSync(tmp, { force: true });
+      throw err;
+    }
   }
 
   return {
@@ -70,19 +88,29 @@ export function openStore(file) {
       const link = links.get(slug);
       if (!link) return undefined;
       link.visits += 1;
-      save();
+      try {
+        save();
+      } catch (err) {
+        link.visits -= 1;
+        throw err;
+      }
       return link;
     },
     create({ url, slug }) {
       if (!isValidUrl(url)) return { ok: false, reason: 'invalid-url' };
-      if (slug !== undefined && (typeof slug !== 'string' || !SLUG_PATTERN.test(slug) || slug === 'links')) {
+      if (slug !== undefined && !isValidSlug(slug)) {
         return { ok: false, reason: 'invalid-slug' };
       }
       if (slug === undefined) do slug = generateSlug(); while (links.has(slug));
       if (links.has(slug)) return { ok: false, reason: 'slug-taken' };
       const link = { slug, url, visits: 0, createdAt: new Date().toISOString() };
       links.set(slug, link);
-      save();
+      try {
+        save();
+      } catch (err) {
+        links.delete(slug);
+        throw err;
+      }
       return { ok: true, link };
     },
   };
