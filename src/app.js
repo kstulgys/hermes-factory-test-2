@@ -68,6 +68,23 @@ export function createApp({ dataFile }) {
       const { link } = result;
       return send(res, 201, { ...link, shortUrl: `http://${req.headers.host}/${link.slug}` });
     }
+    const f = /^\/([^/]+)$/.exec(path);
+    if (f && f[1] !== 'links') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.setHeader('Allow', 'GET, HEAD');
+        return send(res, 405, { error: 'Method not allowed' });
+      }
+      let slug;
+      try {
+        slug = decodeURIComponent(f[1]);
+      } catch {
+        return send(res, 404, { error: 'Link not found' });
+      }
+      const link = req.method === 'GET' ? store.visit(slug) : store.get(slug);
+      if (!link) return send(res, 404, { error: 'Link not found' });
+      res.writeHead(302, { Location: link.url });
+      return res.end();
+    }
     send(res, 404, { error: 'Not found' });
   });
 }

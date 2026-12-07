@@ -160,3 +160,55 @@ test('a malformed percent-escape in the path is 404, not a hang', async () => {
   const res = await fetch(`${base}/links/%E0%A4%A`, { signal: AbortSignal.timeout(2000) });
   assert.equal(res.status, 404);
 });
+
+const follow = (slug, method = 'GET') => fetch(`${base}/${slug}`, { method, redirect: 'manual' });
+const visitsOf = async (slug) => (await (await fetch(`${base}/links/${slug}`)).json()).visits;
+
+test('GET /<slug> redirects with 302 to the Target URL and an empty body', async () => {
+  await post({ url: 'https://example.com/a?x=1', slug: 'go' });
+  const res = await follow('go');
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get('location'), 'https://example.com/a?x=1');
+  assert.equal(await res.text(), '');
+});
+
+test('each GET /<slug> counts one Visit, including repeats; HEAD and lookup do not', async () => {
+  await post({ url: 'https://example.com/a', slug: 'go' });
+  assert.equal(await visitsOf('go'), 0);
+  await follow('go');
+  assert.equal(await visitsOf('go'), 1);
+  await follow('go');
+  await follow('go');
+  assert.equal(await visitsOf('go'), 3);
+  const head = await follow('go', 'HEAD');
+  assert.equal(head.status, 302);
+  assert.equal(head.headers.get('location'), 'https://example.com/a');
+  assert.equal(await visitsOf('go'), 3);
+});
+
+test('unknown Slug on GET and HEAD /<slug> is a JSON 404; other methods are 405 with Allow', async () => {
+  for (const method of ['GET', 'HEAD']) {
+    const res = await follow('nope', method);
+    assert.equal(res.status, 404, method);
+  }
+  const body = await (await follow('nope')).json();
+  assert.equal(typeof body.error, 'string');
+  const res = await fetch(`${base}/go`, { method: 'POST', body: '{}' });
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get('allow'), 'GET, HEAD');
+  assert.equal(typeof (await res.json()).error, 'string');
+});
+
+test('Visit counts survive a restart and keep counting from there', async () => {
+  await post({ url: 'https://example.com/a', slug: 'go' });
+  await follow('go');
+  await follow('go');
+  await stop();
+  await start();
+  assert.equal(await visitsOf('go'), 2);
+  await follow('go');
+  assert.equal(await visitsOf('go'), 3);
+  await stop();
+  await start();
+  assert.equal(await visitsOf('go'), 3);
+});

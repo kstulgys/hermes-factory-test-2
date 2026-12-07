@@ -66,6 +66,13 @@ export function openStore(file) {
     get(slug) {
       return links.get(slug);
     },
+    visit(slug) {
+      const link = links.get(slug);
+      if (!link) return undefined;
+      link.visits += 1;
+      save();
+      return link;
+    },
     create({ url, slug }) {
       if (!isValidUrl(url)) return { ok: false, reason: 'invalid-url' };
       if (slug !== undefined && (typeof slug !== 'string' || !SLUG_PATTERN.test(slug) || slug === 'links')) {
