@@ -351,7 +351,6 @@ test('a non-ASCII host is redirected in punycode, on GET and HEAD', async () => 
     const res = await follow('host', method);
     assert.equal(res.status, 302);
     assert.equal(res.headers.get('location'), 'https://xn--em-9ma32b.lt/');
-    assert.match(res.headers.get('location'), /^https:\/\/xn--/);
   }
   assert.equal(await visitsOf('host'), 1);
 });
@@ -367,6 +366,7 @@ test('a redirect that cannot be built answers 500 and counts no Visit', async ()
   fs.mkdirSync(path.dirname(dataFile), { recursive: true });
   fs.writeFileSync(dataFile, JSON.stringify({ links: { bad: { url: 'not a url', visits: 0, createdAt: new Date().toISOString() } } }));
   await start();
+  assert.equal((await follow('bad', 'HEAD')).status, 500);
   const res = await follow('bad');
   assert.equal(res.status, 500);
   assert.deepEqual(await res.json(), { error: 'Internal server error' });
