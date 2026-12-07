@@ -405,17 +405,18 @@ test('lastVisitedAt survives a restart', async () => {
   assert.equal((await (await fetch(`${base}/links/lv`)).json()).lastVisitedAt, '2026-03-01T10:00:00.000Z');
 });
 
+// Dates are recent enough not to be removed by the default 90-day Clean-up at start.
 test('an old data file without lastVisitedAt is upgraded and the upgrade is kept', async () => {
   await stop();
   fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-  const old = { url: 'https://example.com/', createdAt: '2020-01-01T00:00:00.000Z' };
+  const old = { url: 'https://example.com/', createdAt: '2026-02-01T00:00:00.000Z' };
   fs.writeFileSync(dataFile, JSON.stringify({ links: { used: { ...old, visits: 3 }, fresh: { ...old, visits: 0 } } }));
   const lookup = async (slug) => (await (await fetch(`${base}/links/${slug}`)).json()).lastVisitedAt;
   await start();
   assert.equal(await lookup('used'), '2026-03-01T10:00:00.000Z');
   assert.equal(await lookup('fresh'), null);
   await stop();
-  clock = new Date('2026-09-01T00:00:00.000Z');
+  clock = new Date('2026-03-15T00:00:00.000Z');
   await start();
   assert.equal(await lookup('used'), '2026-03-01T10:00:00.000Z');
   assert.equal(await lookup('fresh'), null);

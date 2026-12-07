@@ -61,15 +61,40 @@ function shortUrlFor(req, slug) {
   return `http://${req.headers.host ?? own}/${slug}`;
 }
 
-export function createApp({ dataFile, now = () => new Date() }) {
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function createApp({
+  dataFile,
+  now = () => new Date(),
+  unusedAfterDays = 90,
+  cleanupIntervalMs = DAY_MS,
+}) {
   const store = openStore(dataFile, { now });
-  return http.createServer((req, res) => {
+  function cleanup() {
+    for (const l of store.removeUnused(unusedAfterDays)) {
+      console.log(
+        `Removed unused Link ${l.slug} (${l.url}): last Visit ${l.lastVisitedAt ?? 'never'}, created ${l.createdAt}`,
+      );
+    }
+  }
+  cleanup();
+  const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       if (!res.headersSent) send(res, 500, { error: 'Internal server error' });
       else res.destroy();
       if (!(err && err.code === 'ECONNRESET')) console.error(err);
     });
   });
+  const timer = setInterval(() => {
+    try {
+      cleanup();
+    } catch (err) {
+      console.error(err);
+    }
+  }, cleanupIntervalMs);
+  timer.unref();
+  server.on('close', () => clearInterval(timer));
+  return server;
 
   async function handle(req, res) {
     const path = new URL(req.url, 'http://x').pathname;
