@@ -93,10 +93,9 @@ export function createApp({ dataFile }) {
         res.once('finish', () => req.destroy());
         return send(res, 413, { error: 'Body must be at most 8 KB' });
       }
-      const raw = body;
       let parsed;
       try {
-        parsed = JSON.parse(raw);
+        parsed = JSON.parse(body);
       } catch {
         parsed = null;
       }
