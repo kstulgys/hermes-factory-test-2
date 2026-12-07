@@ -31,7 +31,7 @@ const notANumber = {
   name: "TypeError",
   message: "sum: every element must be a number",
 };
-const isNaNError = {
+const nanError = {
   name: "RangeError",
   message: "sum: no element may be NaN",
 };
@@ -49,7 +49,7 @@ test("non-number element throws TypeError", () => {
 });
 
 test("NaN element throws RangeError; TypeError wins when both present", () => {
-  assert.throws(() => sum([1, NaN]), isNaNError);
+  assert.throws(() => sum([1, NaN]), nanError);
   assert.throws(() => sum([NaN, "1"]), notANumber);
 });
 
