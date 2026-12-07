@@ -133,7 +133,7 @@ test('leading zeros are allowed', { timeout: 10000 }, async () => {
   assert.equal(await startGood(`00${port}`), port);
 });
 
-async function assertRejected(run, expectStderr) {
+async function assertStartStopped(run, expectStderr) {
   const code = await run.exit;
   assert.equal(code, 1);
   expectStderr(run.stderr);
@@ -145,7 +145,7 @@ async function assertRejected(run, expectStderr) {
 test('broken JSON in the data file stops the start with the store message', { timeout: 10000 }, async () => {
   const content = '{"links": ';
   const run = start('0', { content });
-  await assertRejected(run, (err) => assert.ok(
+  await assertStartStopped(run, (err) => assert.ok(
     err.startsWith(`Data file ${run.dataFile} is not valid JSON: `), err));
   assert.equal(fs.readFileSync(run.dataFile, 'utf8'), content);
 });
@@ -153,13 +153,13 @@ test('broken JSON in the data file stops the start with the store message', { ti
 test('valid JSON that is not Link data stops the start', { timeout: 10000 }, async () => {
   const content = '{"links": []}';
   const run = start('0', { content });
-  await assertRejected(run, (err) => assert.equal(
+  await assertStartStopped(run, (err) => assert.equal(
     err, `Data file ${run.dataFile} does not contain Link data\n`));
   assert.equal(fs.readFileSync(run.dataFile, 'utf8'), content);
 });
 
 test('a directory as data file stops the start', { timeout: 10000 }, async () => {
   const run = start('0', { dataFileIsDir: true });
-  await assertRejected(run, (err) => assert.ok(
+  await assertStartStopped(run, (err) => assert.ok(
     err.startsWith(`Cannot read data file ${run.dataFile}: `), err));
 });
