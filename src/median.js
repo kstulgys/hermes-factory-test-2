@@ -1,7 +1,9 @@
 export function median(numbers) {
-  if (!Array.isArray(numbers)) {
-    throw new TypeError("median: numbers must be an array");
+  if (numbers == null || typeof numbers[Symbol.iterator] !== "function") {
+    throw new TypeError("median: numbers must be iterable");
   }
+  // Read the input once: a generator can be consumed only once.
+  numbers = Array.from(numbers);
   for (const n of numbers) {
     if (typeof n !== "number") {
       throw new TypeError("median: every element must be a number");

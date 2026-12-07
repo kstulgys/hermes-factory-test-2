@@ -26,15 +26,18 @@ test("infinities are ordered correctly; opposite pair gives NaN", () => {
   assert.ok(Number.isNaN(median([-Infinity, Infinity])));
 });
 
-test("does not modify the input array", () => {
+test("does not modify the input array or Set", () => {
   const input = [3, 1, 2];
   median(input);
   assert.deepEqual(input, [3, 1, 2]);
+  const set = new Set([3, 1, 2]);
+  median(set);
+  assert.deepEqual([...set], [3, 1, 2]);
 });
 
-const notAnArray = {
+const notIterable = {
   name: "TypeError",
-  message: "median: numbers must be an array",
+  message: "median: numbers must be iterable",
 };
 const notANumber = {
   name: "TypeError",
@@ -49,10 +52,37 @@ const emptyError = {
   message: "median: numbers must not be empty",
 };
 
-test("non-array argument throws TypeError", () => {
-  for (const bad of [5, "1,2", undefined, null, { length: 0 }]) {
-    assert.throws(() => median(bad), notAnArray);
+test("non-iterable argument throws TypeError", () => {
+  for (const bad of [5, undefined, null, { length: 0 }]) {
+    assert.throws(() => median(bad), notIterable);
   }
+});
+
+test("a string is iterable, so it fails the element check", () => {
+  assert.throws(() => median("1,2"), notANumber);
+});
+
+test("accepts a Set", () => {
+  assert.equal(median(new Set([3, 1, 2])), 2);
+  assert.equal(median(new Set([4, 1, 3, 2])), 2.5);
+});
+
+test("accepts a one-shot generator", () => {
+  function* gen() {
+    yield 5;
+    yield 1;
+    yield 3;
+  }
+  assert.equal(median(gen()), 3);
+});
+
+test("accepts a typed array", () => {
+  assert.equal(median(new Float64Array([1, 2, 10, 20])), 6);
+});
+
+test("empty Set and empty generator throw RangeError", () => {
+  assert.throws(() => median(new Set()), emptyError);
+  assert.throws(() => median((function* () {})()), emptyError);
 });
 
 test("non-number element throws TypeError", () => {
