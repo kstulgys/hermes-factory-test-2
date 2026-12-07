@@ -45,13 +45,15 @@ test("folds letters that have no decomposition", () => {
   assert.equal(slugify("Œuvre"), "oeuvre");
   assert.equal(slugify("Łódź"), "lodz");
   assert.equal(slugify("Þór"), "thor");
+  assert.equal(slugify("Ðorđe"), "dorde");
+  assert.equal(slugify("Iı"), "ii");
 });
 
 const examples = [
   "Hello World", "Version 2 Release 10", "Hello, World!",
   "  many   spaces\there\n", "already-a-slug", "--a__b--", "", "   ", "!!!",
   "a 🎉 b Жук", "Crème Brûlée", "Straße", "Æsir", "Søren Kierkegaard",
-  "Œuvre", "Łódź", "Þór",
+  "Œuvre", "Łódź", "Þór", "Ðorđe", "Iı",
 ];
 
 test("is idempotent", () => {
