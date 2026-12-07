@@ -31,7 +31,9 @@ function generateSlug() {
 function isStoredLink(v) {
   return v !== null && typeof v === 'object' && typeof v.url === 'string' &&
     Number.isInteger(v.visits) && v.visits >= 0 &&
-    typeof v.createdAt === 'string' && !Number.isNaN(Date.parse(v.createdAt));
+    typeof v.createdAt === 'string' && !Number.isNaN(Date.parse(v.createdAt)) &&
+    (v.lastVisitedAt === undefined || v.lastVisitedAt === null ||
+      (typeof v.lastVisitedAt === 'string' && !Number.isNaN(Date.parse(v.lastVisitedAt))));
 }
 
 export class DataFileError extends Error {
@@ -41,12 +43,13 @@ export class DataFileError extends Error {
   }
 }
 
-function load(file) {
+// Returns { links, upgraded }: upgraded is true when a Link had no lastVisitedAt and got one.
+function load(file, now) {
   let text;
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch (err) {
-    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return new Map();
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return { links: new Map(), upgraded: false };
     throw new DataFileError(`Cannot read data file ${file}: ${err.message}`);
   }
   let data;
@@ -60,15 +63,24 @@ function load(file) {
       !Object.keys(stored).every(isValidSlug) || !Object.values(stored).every(isStoredLink)) {
     throw new DataFileError(`Data file ${file} does not contain Link data`);
   }
-  return new Map(Object.entries(stored).map(([slug, v]) => [slug, { slug, url: v.url, visits: v.visits, createdAt: v.createdAt }]));
+  let upgraded = false;
+  const links = new Map(Object.entries(stored).map(([slug, v]) => {
+    let lastVisitedAt = v.lastVisitedAt;
+    if (lastVisitedAt === undefined) {
+      lastVisitedAt = v.visits > 0 ? now().toISOString() : null;
+      if (lastVisitedAt !== null) upgraded = true;
+    }
+    return [slug, { slug, url: v.url, visits: v.visits, createdAt: v.createdAt, lastVisitedAt }];
+  }));
+  return { links, upgraded };
 }
 
-export function openStore(file) {
-  const links = load(file);
+export function openStore(file, { now = () => new Date() } = {}) {
+  const { links, upgraded } = load(file, now);
 
   function save() {
     const out = Object.fromEntries(
-      [...links].map(([slug, { url, visits, createdAt }]) => [slug, { url, visits, createdAt }]),
+      [...links].map(([slug, { url, visits, createdAt, lastVisitedAt }]) => [slug, { url, visits, createdAt, lastVisitedAt }]),
     );
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
@@ -87,6 +99,14 @@ export function openStore(file) {
     }
   }
 
+  if (upgraded) {
+    try {
+      save();
+    } catch (err) {
+      throw new DataFileError(`Cannot write data file ${file}: ${err.message}`);
+    }
+  }
+
   return {
     get(slug) {
       return links.get(slug);
@@ -94,11 +114,14 @@ export function openStore(file) {
     visit(slug) {
       const link = links.get(slug);
       if (!link) return undefined;
+      const previous = link.lastVisitedAt;
       link.visits += 1;
+      link.lastVisitedAt = now().toISOString();
       try {
         save();
       } catch (err) {
         link.visits -= 1;
+        link.lastVisitedAt = previous;
         throw err;
       }
       return link;
@@ -110,7 +133,7 @@ export function openStore(file) {
       }
       if (slug === undefined) do slug = generateSlug(); while (links.has(slug));
       if (links.has(slug)) return { ok: false, reason: 'slug-taken' };
-      const link = { slug, url, visits: 0, createdAt: new Date().toISOString() };
+      const link = { slug, url, visits: 0, createdAt: now().toISOString(), lastVisitedAt: null };
       links.set(slug, link);
       try {
         save();

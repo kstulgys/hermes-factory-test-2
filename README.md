@@ -28,7 +28,7 @@ Create a Link (`slug` is optional; a Slug is generated if missing):
 curl -i -d '{"url": "https://example.com/some/long/path", "slug": "demo"}' http://127.0.0.1:3000/links
 ```
 
-`201` with `{ slug, url, shortUrl, visits, createdAt }`; `400` for a bad Target URL (`url`), bad `slug` (letters, digits, `-`, `_`, up to 64 characters, not `links`) or a body that is not a JSON object; `409` if the Slug is taken; `413` if the body is over 8 KB.
+`201` with `{ slug, url, shortUrl, visits, createdAt, lastVisitedAt }`; `400` for a bad Target URL (`url`), bad `slug` (letters, digits, `-`, `_`, up to 64 characters, not `links`) or a body that is not a JSON object; `409` if the Slug is taken; `413` if the body is over 8 KB.
 
 Follow a Link (counts one Visit):
 
@@ -36,7 +36,7 @@ Follow a Link (counts one Visit):
 curl -i http://127.0.0.1:3000/demo
 ```
 
-`302` with a `Location` header holding the encoded form of the Target URL (non-ASCII characters percent-encoded, a non-ASCII host in punycode; the stored Target URL and the JSON responses keep it as you gave it); `404` for an unknown Slug. `HEAD` answers the same without counting a Visit:
+`302` with a `Location` header holding the encoded form of the Target URL (non-ASCII characters percent-encoded, a non-ASCII host in punycode; the stored Target URL and the JSON responses keep it as you gave it); `404` for an unknown Slug. A Visit also sets the Link's `lastVisitedAt` (`null` until the first Visit). `HEAD` answers the same without counting a Visit:
 
 ```
 curl -I http://127.0.0.1:3000/demo
@@ -50,7 +50,7 @@ Look up a Link (does not count a Visit):
 curl -i http://127.0.0.1:3000/links/demo
 ```
 
-`200` with `{ slug, url, visits, createdAt }`; `404` for an unknown Slug. `HEAD /links/demo` answers `200` with the same headers and no body.
+`200` with `{ slug, url, visits, createdAt, lastVisitedAt }`; `404` for an unknown Slug. `HEAD /links/demo` answers `200` with the same headers and no body.
 
 Errors are JSON: `{ "error": "..." }`. Wrong methods answer `405` with an `Allow` header (`GET, HEAD` on `/links/<slug>` and `/<slug>`, `POST` on `/links`). If the Link data cannot be saved to disk, the request answers `500` and nothing changes: no Link is added and no Visit is counted.
 
