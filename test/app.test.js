@@ -212,3 +212,32 @@ test('Visit counts survive a restart and keep counting from there', async () => 
   await start();
   assert.equal(await visitsOf('go'), 3);
 });
+
+test('a failed disk write on create is 500, leaves no Link, and the server keeps serving', async () => {
+  await stop();
+  const file = path.join(dir, 'a-file');
+  fs.writeFileSync(file, 'x');
+  dataFile = path.join(file, 'links.json');
+  await start();
+  const res = await post({ url: 'https://example.com/a', slug: 'nope' });
+  assert.equal(res.status, 500);
+  assert.equal(res.headers.get('content-type'), 'application/json; charset=utf-8');
+  assert.equal(typeof (await res.json()).error, 'string');
+  assert.equal((await fetch(`${base}/links/nope`)).status, 404);
+  assert.equal((await post({ url: 'https://example.com/a', slug: 'nope' })).status, 500);
+});
+
+test('a failed disk write on a Visit is 500 and the count is not raised', async () => {
+  await post({ url: 'https://example.com/a', slug: 'go' });
+  const folder = path.dirname(dataFile);
+  fs.renameSync(folder, `${folder}-moved`);
+  fs.writeFileSync(folder, 'blocker');
+  const res = await follow('go');
+  assert.equal(res.status, 500);
+  assert.equal(typeof (await res.json()).error, 'string');
+  fs.rmSync(folder);
+  fs.renameSync(`${folder}-moved`, folder);
+  assert.equal(await visitsOf('go'), 0);
+  assert.equal((await follow('go')).status, 302);
+  assert.equal(await visitsOf('go'), 1);
+});

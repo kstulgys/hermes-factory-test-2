@@ -32,7 +32,7 @@ function load(file) {
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch (err) {
-    if (err.code === 'ENOENT') return new Map();
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return new Map();
     throw new Error(`Cannot read data file ${file}: ${err.message}`);
   }
   let data;
@@ -58,8 +58,19 @@ export function openStore(file) {
     );
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ links: out }, null, 2));
-    fs.renameSync(tmp, file);
+    try {
+      const fd = fs.openSync(tmp, 'w');
+      try {
+        fs.writeFileSync(fd, JSON.stringify({ links: out }, null, 2));
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(tmp, file);
+    } catch (err) {
+      fs.rmSync(tmp, { force: true });
+      throw err;
+    }
   }
 
   return {
@@ -70,7 +81,12 @@ export function openStore(file) {
       const link = links.get(slug);
       if (!link) return undefined;
       link.visits += 1;
-      save();
+      try {
+        save();
+      } catch (err) {
+        link.visits -= 1;
+        throw err;
+      }
       return link;
     },
     create({ url, slug }) {
@@ -82,7 +98,12 @@ export function openStore(file) {
       if (links.has(slug)) return { ok: false, reason: 'slug-taken' };
       const link = { slug, url, visits: 0, createdAt: new Date().toISOString() };
       links.set(slug, link);
-      save();
+      try {
+        save();
+      } catch (err) {
+        links.delete(slug);
+        throw err;
+      }
       return { ok: true, link };
     },
   };

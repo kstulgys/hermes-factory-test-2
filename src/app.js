@@ -17,7 +17,15 @@ const MESSAGE = {
 
 export function createApp({ dataFile }) {
   const store = openStore(dataFile);
-  return http.createServer(async (req, res) => {
+  return http.createServer((req, res) => {
+    handle(req, res).catch((err) => {
+      if (!res.headersSent) send(res, 500, { error: 'Internal server error' });
+      else res.destroy();
+      if (!(err && err.code === 'ECONNRESET')) console.error(err);
+    });
+  });
+
+  async function handle(req, res) {
     const path = new URL(req.url, 'http://x').pathname;
     const m = /^\/links\/([^/]+)$/.exec(path);
     if (m && req.method !== 'GET') {
@@ -86,5 +94,5 @@ export function createApp({ dataFile }) {
       return res.end();
     }
     send(res, 404, { error: 'Not found' });
-  });
+  }
 }
