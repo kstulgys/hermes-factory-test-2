@@ -6,6 +6,8 @@ const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 
 export const RESERVED_SLUG = 'links';
 
+export const DAY_MS = 24 * 60 * 60 * 1000;
+
 const SLUG_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 function isValidSlug(slug) {
@@ -81,9 +83,9 @@ function load(file, now) {
 export function openStore(file, { now = () => new Date() } = {}) {
   const { links, upgraded } = load(file, now);
 
-  function save() {
+  function save(toSave = links) {
     const out = Object.fromEntries(
-      [...links].map(([slug, { url, visits, createdAt, lastVisitedAt }]) => [slug, { url, visits, createdAt, lastVisitedAt }]),
+      [...toSave].map(([slug, { url, visits, createdAt, lastVisitedAt }]) => [slug, { url, visits, createdAt, lastVisitedAt }]),
     );
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
@@ -102,13 +104,16 @@ export function openStore(file, { now = () => new Date() } = {}) {
     }
   }
 
-  if (upgraded) {
+  // A failed write becomes a DataFileError naming the file.
+  function saveOrThrow(toSave) {
     try {
-      save();
+      save(toSave);
     } catch (err) {
       throw new DataFileError(`Cannot write data file ${file}: ${err.message}`);
     }
   }
+
+  if (upgraded) saveOrThrow();
 
   return {
     get(slug) {
@@ -131,19 +136,16 @@ export function openStore(file, { now = () => new Date() } = {}) {
     },
     // Removes every Unused Link (idle strictly longer than `days` days); one write, only if any removed.
     removeUnused(days) {
-      const limit = days * 24 * 60 * 60 * 1000;
+      const limit = days * DAY_MS;
       const nowMs = now().getTime();
       const unused = [...links.values()].filter(
-        (l) => nowMs - Date.parse(l.lastVisitedAt ?? l.createdAt) > limit,
+        (link) => nowMs - Date.parse(link.lastVisitedAt ?? link.createdAt) > limit,
       );
       if (unused.length === 0) return unused;
-      for (const l of unused) links.delete(l.slug);
-      try {
-        save();
-      } catch (err) {
-        for (const l of unused) links.set(l.slug, l);
-        throw new DataFileError(`Cannot write data file ${file}: ${err.message}`);
-      }
+      const kept = new Map(links);
+      for (const link of unused) kept.delete(link.slug);
+      saveOrThrow(kept); // memory is touched only after the write succeeded
+      for (const link of unused) links.delete(link.slug);
       return unused;
     },
     create({ url, slug }) {
