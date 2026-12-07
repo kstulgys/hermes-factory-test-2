@@ -17,8 +17,19 @@ It prints the address it listens on. Configure it with environment variables:
 | Variable    | Default           | Meaning                                              |
 | ----------- | ----------------- | ---------------------------------------------------- |
 | `PORT`      | `3000`            | Port to listen on. Empty = 3000, `0` = any free port; any other value that is not a whole number from 0 to 65535 stops the start with a message. |
+| `UNUSED_AFTER_DAYS` | `90`      | Days without a Visit before a Link is removed (see Clean-up). Unset or empty = 90; a whole number from 1 to 36500; any other value stops the start with a message. |
 | `HOST`      | `127.0.0.1`       | Host to listen on (localhost only by default)        |
 | `DATA_FILE` | `data/links.json` | Where Links are stored (relative to the repository). A missing file starts empty; a file that cannot be read, is not valid JSON or does not hold Link data stops the start with a message. |
+
+### Clean-up
+
+A Link is an Unused Link when it has gone more than `UNUSED_AFTER_DAYS` days without a Visit (counted from its creation if it was never visited). The Clean-up removes Unused Links when the program starts and then once a day while it runs. For each removed Link it prints a line on the console:
+
+```
+Removed unused Link demo (https://example.com/): last Visit never, created 2000-01-01T00:00:00.000Z
+```
+
+A removed Link answers `404` like any unknown Slug, and its Slug is free to use again. If the Clean-up cannot save the data file at start, the start stops with a message; during the daily run the error is logged and the service keeps running.
 
 ### Endpoints
 
