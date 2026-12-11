@@ -1,7 +1,7 @@
 {
   "skills": {
     "mattpocock-tdd": {
-      "commit": "9169c92c5e536f285f006f878095963b4afc675e",
+      "commit": "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e",
       "computedHash": "49def30260ca0aa5377e274720e130edd2dcb609945601e167c3d3ca48e27f70",
       "installMode": "copy",
       "skillName": "tdd",
